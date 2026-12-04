@@ -24,6 +24,19 @@ def create_llms(settings: Settings, *, samples_dir: Path = SAMPLES_DIR) -> tuple
         return llm, llm
 
     if settings.llm_provider == "ollama":
-        raise LLMNotAvailableYet("Ollama 어댑터는 2-1단계에서 추가됩니다. 지금은 LLM_PROVIDER=fake를 써 주세요")
+        from gachi.core.llm.ollama import OllamaLLM
+
+        def make(model: str) -> OllamaLLM:
+            return OllamaLLM(
+                model,
+                host=settings.ollama_host,
+                timeout_seconds=settings.llm_timeout_seconds,
+                keep_alive=settings.ollama_keep_alive,
+                num_ctx=settings.ollama_num_ctx,
+            )
+
+        llm = make(settings.llm_model)
+        text_llm = llm if settings.text_model == settings.llm_model else make(settings.text_model)
+        return llm, text_llm
 
     raise LLMNotAvailableYet(f"지원하지 않는 LLM_PROVIDER: {settings.llm_provider}")

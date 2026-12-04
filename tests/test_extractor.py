@@ -1,11 +1,12 @@
 import io
+import json
 from datetime import date
 
 import pytest
 from PIL import Image
 
 from gachi.core.categories import DEFAULT_CATEGORIES, UNKNOWN_CATEGORY
-from gachi.core.extractor import SYSTEM_PROMPT, Extractor, build_schema, normalize
+from gachi.core.extractor import SYSTEM_PROMPT, Extractor, build_schema, from_llm_output, normalize, to_llm_output
 from gachi.core.images import InvalidImage, prepare_receipt_image
 from gachi.core.llm.base import LLMBadOutput, LLMClient, LLMRequest, LLMResult, LLMUnavailable
 from gachi.core.llm.factory import SAMPLES_DIR
@@ -168,9 +169,14 @@ def test_bad_output_is_retried_once():
 
 
 def test_bad_output_twice_raises_bad_output():
-    llm = ScriptedLLM(["not", "a", "dict"], {"amount": "x", "is_expense": True, "card_last4": "1"})
+    llm = ScriptedLLM(["not", "a", "dict"], {"is_expense": "글쎄요"})
     with pytest.raises(LLMBadOutput):
         Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES)
+
+
+def test_adapter_bad_output_is_retried():
+    llm = ScriptedLLM(LLMBadOutput("JSON 아님"), {"is_expense": False})
+    assert Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES).attempts == 2
 
 
 def test_unavailable_is_not_retried_and_passes_through():
@@ -212,3 +218,41 @@ def test_small_image_is_not_enlarged():
 def test_invalid_image_bytes():
     with pytest.raises(InvalidImage):
         prepare_receipt_image(b"this is not an image")
+
+
+# ── LLM 답 형식 (작은 모델용 단순 형식) ─────────────────────────────
+def test_schema_requires_every_field():
+    schema = build_schema(CATEGORIES)
+    assert set(schema["required"]) == set(schema["properties"])
+    assert "anyOf" not in str(schema)  # null 허용 형식은 작은 모델이 칸을 빼먹게 만듦
+
+
+def test_llm_output_blanks_become_unknown():
+    draft = ExpenseDraft.model_validate(from_llm_output({
+        "is_expense": True, "date": "", "time": "", "merchant": "", "amount": 0, "card_last4": "",
+        "category": "모름", "amount_evidence": "", "merchant_evidence": "",
+    }))
+    assert (draft.date, draft.time, draft.merchant, draft.amount, draft.card_last4) == (None, None, None, None, None)
+    assert draft.evidence == {}
+
+
+@pytest.mark.parametrize("raw, expected", [("2025-11-30", "2025-11-30"), ("2025-11-30T18:00", "2025-11-30"), ("11/30", None), ("어제", None)])
+def test_bad_date_becomes_unknown_instead_of_failing(raw, expected):
+    assert from_llm_output({"is_expense": True, "date": raw})["date"] == expected
+
+
+@pytest.mark.parametrize("raw, expected", [("18:00", "18:00"), ("8:05", "08:05"), ("18:00:00+00:00", "18:00"), ("저녁", None)])
+def test_bad_time_becomes_unknown_instead_of_failing(raw, expected):
+    assert from_llm_output({"is_expense": True, "time": raw})["time"] == expected
+
+
+@pytest.mark.parametrize("raw, expected", [("1234", "1234"), ("삼성1234", "1234"), ("37918324", None), ("12", None)])
+def test_card_last4_only_when_exactly_four_digits(raw, expected):
+    assert from_llm_output({"is_expense": True, "card_last4": raw})["card_last4"] == expected
+
+
+def test_round_trip_keeps_values():
+    first = ExpenseDraft.model_validate(json.loads((SAMPLES_DIR / "expected" / "card_mcdonalds.json").read_text(encoding="utf-8"))["draft"])
+    again = ExpenseDraft.model_validate(from_llm_output(to_llm_output(first)))
+    for name in ("date", "time", "merchant", "amount", "payment_method", "card_issuer", "card_last4", "category"):
+        assert getattr(again, name) == getattr(first, name)
