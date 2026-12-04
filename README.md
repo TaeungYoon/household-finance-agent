@@ -1,0 +1,36 @@
+# 같이장부
+
+부부가 카드 결제 문자를 붙여 넣거나 영수증 사진을 보내면, 날짜·금액·분류를 추출해 확인받은 뒤 공동 구글 시트 가계부에 기록하고 오늘 총지출을 알려 주는 에이전트입니다.
+
+- 기획: [`proposal.md`](proposal.md)
+- 요구사항: [`docs/requirements.md`](docs/requirements.md)
+- 준비 안내서(0단계): [`docs/setup.md`](docs/setup.md)
+- 진행 현황: [`docs/progress.md`](docs/progress.md)
+
+## 개발 환경 (Windows, PowerShell)
+Python 3.11 이상이 필요합니다.
+
+```powershell
+cd C:\Project\AxSchool\challenge\household-finance-agent
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
+
+## 자주 쓰는 명령
+| 명령 | 하는 일 |
+|---|---|
+| `pytest` | 자동 테스트 실행 |
+| `python -m gachi.config` | `.env` 설정 점검 (비밀 값은 표시하지 않음) |
+
+## 폴더 구조
+```
+src/gachi/
+├─ config.py          .env 설정 읽기·점검
+└─ core/              창구(텔레그램 등)와 무관한 에이전트 본체
+   ├─ categories.py   분류표
+   └─ models.py       추출 결과(ExpenseDraft), 시트 한 줄(LedgerRow)
+tests/                자동 테스트
+docs/                 요구사항, 준비 안내서, 진행 현황
+```
+단계가 진행되면서 `core/llm/`(LLM 연결), `core/sheets.py`(구글 시트), `channels/`(텔레그램·CLI) 등이 추가됩니다.

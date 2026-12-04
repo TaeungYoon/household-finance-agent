@@ -174,6 +174,7 @@ core/llm/ollama.py    로컬 모델 어댑터 (실사용, MVP)
 | items | 문자열 목록 | 품목 (없으면 빈 목록) |
 | amount | 정수 또는 null | 원 단위 |
 | payment_method | 카드 / 현금 / 모름 | |
+| card_issuer | 문자열 또는 null | 카드사 이름(예: 삼성). `결제수단` 표시 `카드(삼성1234)`에 사용 |
 | card_last4 | 문자열 또는 null | |
 | category | 분류표 항목 또는 `모름` | |
 | evidence | 필드 → 원문 구절 | 근거 표시용 |
