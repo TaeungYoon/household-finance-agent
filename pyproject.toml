@@ -8,13 +8,14 @@ version = "0.1.0"
 description = "같이장부: 부부 공동 가계부 에이전트"
 requires-python = ">=3.11"
 # 단계별로 필요한 패키지를 추가합니다.
-#  - 2-1단계: ollama, pillow
+#  - 2-1단계: ollama
 #  - 3단계: gspread
 #  - 6단계: python-telegram-bot
 dependencies = [
     "pydantic>=2.6",
     "python-dotenv>=1.0",
     "tzdata>=2024.1",  # Windows에는 시간대 데이터가 없어서 Asia/Seoul을 쓰려면 필요
+    "pillow>=10.0",  # 영수증 사진 회전·크기 조정
 ]
 
 [project.optional-dependencies]

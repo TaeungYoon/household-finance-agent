@@ -1,0 +1,116 @@
+"""추출 점검: samples/의 모든 샘플을 LLM에 보내고 정답(samples/expected)과 비교합니다.
+
+모델끼리 정확도·처리 시간을 비교하는 데 씁니다 (요구사항 §4.1 비교 평가, 2-1단계).
+
+    python -m gachi.tools.check_extraction                      # .env의 LLM 사용
+    python -m gachi.tools.check_extraction --provider ollama --model gemma3:4b
+    python -m gachi.tools.check_extraction --only receipt_happy_mart
+"""
+
+import argparse
+import sys
+import time
+from dataclasses import dataclass, replace
+from datetime import date
+from pathlib import Path
+
+from gachi.config import load_settings
+from gachi.core.categories import DEFAULT_CATEGORIES
+from gachi.core.extractor import Extractor
+from gachi.core.llm.base import LLMError
+from gachi.core.llm.factory import SAMPLES_DIR, create_llms
+from gachi.core.llm.fake import IMAGE_SUFFIXES, load_expectations
+from gachi.core.models import ExpenseDraft
+
+# 사용자가 고치지 않고 저장하려면 맞아야 하는 필드
+KEY_FIELDS = ("is_expense", "transaction_type", "date", "amount", "payment_method", "category")
+SAMPLE_TODAY = date(2025, 11, 30)
+
+
+@dataclass
+class SampleResult:
+    name: str
+    seconds: float
+    wrong: dict[str, tuple[object, object]]  # 필드 → (정답, 모델 답)
+    error: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        return self.error is None and not self.wrong
+
+
+def compare(expected: ExpenseDraft, actual: ExpenseDraft) -> dict[str, tuple[object, object]]:
+    wrong: dict[str, tuple[object, object]] = {}
+    fields = KEY_FIELDS if expected.is_expense else ("is_expense",)
+    for name in fields:
+        want, got = getattr(expected, name), getattr(actual, name)
+        if want != got:
+            wrong[name] = (want, got)
+    if expected.is_expense and expected.merchant:
+        squash = lambda s: (s or "").replace(" ", "")  # noqa: E731
+        if squash(expected.merchant) not in squash(actual.merchant) and squash(actual.merchant) not in squash(expected.merchant):
+            wrong["merchant"] = (expected.merchant, actual.merchant)
+    return wrong
+
+
+def run(extractor: Extractor, samples_dir: Path, only: str | None = None) -> list[SampleResult]:
+    categories = list(DEFAULT_CATEGORIES)
+    results: list[SampleResult] = []
+    for exp in load_expectations(samples_dir):
+        if only and exp.name != only:
+            continue
+        expected = ExpenseDraft.model_validate(exp.draft)
+        started = time.perf_counter()
+        try:
+            if exp.input_path.suffix.lower() in IMAGE_SUFFIXES:
+                out = extractor.extract(image=exp.input_path.read_bytes(), today=SAMPLE_TODAY, categories=categories)
+            else:
+                out = extractor.extract(text=exp.input_path.read_text(encoding="utf-8"), today=SAMPLE_TODAY, categories=categories)
+            results.append(SampleResult(exp.name, time.perf_counter() - started, compare(expected, out.draft)))
+        except LLMError as error:
+            results.append(SampleResult(exp.name, time.perf_counter() - started, {}, f"{type(error).__name__}: {error}"))
+        print_result(results[-1])
+    return results
+
+
+def print_result(r: SampleResult) -> None:
+    mark = "✅" if r.passed else "❌"
+    detail = r.error or ", ".join(f"{k}: 정답 {w!r} / 모델 {g!r}" for k, (w, g) in r.wrong.items())
+    print(f"{mark} {r.name:<28} {r.seconds:6.1f}초  {detail}")
+
+
+def summary(results: list[SampleResult]) -> str:
+    if not results:
+        return "샘플이 없어요"
+    passed = sum(r.passed for r in results)
+    total_time = sum(r.seconds for r in results)
+    image_times = [r.seconds for r in results if r.name.startswith("receipt")]
+    text_times = [r.seconds for r in results if not r.name.startswith("receipt")]
+    avg = lambda xs: f"{sum(xs) / len(xs):.1f}초" if xs else "-"  # noqa: E731
+    return (
+        f"\n정확도(핵심 필드 모두 맞음): {passed}/{len(results)}"
+        f"\n평균 처리 시간: 문자 {avg(text_times)} / 영수증 {avg(image_times)} (전체 {total_time:.1f}초)"
+    )
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--provider")
+    parser.add_argument("--model")
+    parser.add_argument("--only", help="샘플 하나만 (예: receipt_happy_mart)")
+    args = parser.parse_args()
+
+    settings = load_settings()
+    if args.provider:
+        settings = replace(settings, llm_provider=args.provider)
+    if args.model:
+        settings = replace(settings, llm_model=args.model, llm_text_model=None)
+    llm, text_llm = create_llms(settings)
+    print(f"LLM: {settings.llm_provider}" + (f" / {settings.llm_model}" if settings.llm_provider != "fake" else "") + "\n")
+    results = run(Extractor(llm, text_llm=text_llm), SAMPLES_DIR, args.only)
+    print(summary(results))
+
+
+if __name__ == "__main__":
+    main()

@@ -22,15 +22,22 @@ pip install -e ".[dev]"
 |---|---|
 | `pytest` | 자동 테스트 실행 |
 | `python -m gachi.config` | `.env` 설정 점검 (비밀 값은 표시하지 않음) |
+| `python -m gachi.core.extractor <파일> --today 2025-11-30` | 결제 문자(.txt)·영수증 사진 하나를 추출해 보기 |
+| `python -m gachi.tools.check_extraction [--provider ollama --model gemma3:4b]` | 샘플 전체를 정답과 비교 (정확도·처리 시간) |
 
 ## 폴더 구조
 ```
 src/gachi/
 ├─ config.py          .env 설정 읽기·점검
-└─ core/              창구(텔레그램 등)와 무관한 에이전트 본체
-   ├─ categories.py   분류표
-   └─ models.py       추출 결과(ExpenseDraft), 시트 한 줄(LedgerRow)
+├─ core/              창구(텔레그램 등)와 무관한 에이전트 본체
+│  ├─ categories.py   분류표
+│  ├─ models.py       추출 결과(ExpenseDraft), 시트 한 줄(LedgerRow)
+│  ├─ extractor.py    프롬프트·스키마·검증, extract()/revise()
+│  ├─ images.py       영수증 사진 회전·크기 조정
+│  └─ llm/            LLM 교체 구조: base(공통 형식), fake(가짜), factory
+└─ tools/             개발용 도구 (추출 점검)
+samples/              결제 문자·가상 영수증 샘플, expected/(정답)
 tests/                자동 테스트
 docs/                 요구사항, 준비 안내서, 진행 현황
 ```
-단계가 진행되면서 `core/llm/`(LLM 연결), `core/sheets.py`(구글 시트), `channels/`(텔레그램·CLI) 등이 추가됩니다.
+단계가 진행되면서 `core/llm/ollama.py`(로컬 모델), `core/sheets.py`(구글 시트), `channels/`(텔레그램·CLI) 등이 추가됩니다.

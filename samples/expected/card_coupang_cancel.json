@@ -1,0 +1,26 @@
+{
+  "input": "card_coupang_cancel.txt",
+  "match_keywords": [
+    "쿠팡",
+    "승인취소"
+  ],
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "cancel",
+    "date": "2025-11-30",
+    "time": "21:30",
+    "merchant": "쿠팡",
+    "items": [],
+    "amount": 32000,
+    "payment_method": "card",
+    "card_issuer": "현대",
+    "card_last4": "5678",
+    "category": "생활용품",
+    "evidence": {
+      "transaction_type": "승인취소",
+      "amount": "32,000원",
+      "merchant": "쿠팡"
+    },
+    "missing_fields": []
+  }
+}

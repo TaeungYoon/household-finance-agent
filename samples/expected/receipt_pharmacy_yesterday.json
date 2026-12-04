@@ -1,0 +1,25 @@
+{
+  "input": "receipt_pharmacy_yesterday.png",
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": "2025-11-29",
+    "time": "20:15",
+    "merchant": "온누리약국",
+    "items": [
+      "감기약",
+      "밴드"
+    ],
+    "amount": 8500,
+    "payment_method": "card",
+    "card_issuer": "현대",
+    "card_last4": "5678",
+    "category": "의료",
+    "evidence": {
+      "amount": "합계 8,500",
+      "date": "2025-11-29 20:15",
+      "merchant": "온누리약국"
+    },
+    "missing_fields": []
+  }
+}

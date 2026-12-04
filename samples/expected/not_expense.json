@@ -1,0 +1,9 @@
+{
+  "input": "not_expense.txt",
+  "match_keywords": [
+    "저녁 뭐 먹지"
+  ],
+  "draft": {
+    "is_expense": false
+  }
+}
