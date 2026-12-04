@@ -14,12 +14,15 @@
     "payment_method": "card",
     "card_issuer": "현대",
     "card_last4": "5678",
-    "category": "생활용품",
+    "category": "모름",
     "evidence": {
       "amount": "32,000원 일시불",
       "date": "11/30 20:10",
       "merchant": "쿠팡"
     },
-    "missing_fields": []
-  }
+    "missing_fields": [
+      "category"
+    ]
+  },
+  "note": "쿠팡은 여러 종류를 파는 종합몰이라 가맹점만으로 분류할 수 없음 → 추측 금지 원칙대로 '모름'"
 }

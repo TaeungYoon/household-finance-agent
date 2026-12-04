@@ -4,6 +4,7 @@
 - 텍스트 입력: 정답 파일의 `match_keywords`가 모두 들어 있는 것 중 키워드가 가장 많은 것
 - 이미지 입력: 원본 이미지의 SHA-256이 정답 파일 `input` 이미지와 같은 것
 - 맞는 것이 없으면 "지출 아님"
+- 답은 실제 LLM과 같은 단순 형식(extractor.to_llm_output)으로 돌려줍니다
 - 수정 요청(revise): 수정 문장에서 분류·금액·날짜를 간단히 찾아 반영
 """
 
@@ -11,7 +12,7 @@ import hashlib
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,10 @@ class Expectation:
     input_path: Path
     match_keywords: tuple[str, ...]
     draft: dict[str, Any]
+    # 정답이 하나가 아닐 때 허용하는 값 (예: 품목이 섞인 영수증의 분류) — 정확도 점검용
+    accept: dict[str, list[Any]] = field(default_factory=dict)
+    # 이 샘플을 점검할 때 쓸 '오늘 날짜' (실제 영수증처럼 날짜가 다른 샘플용). 없으면 점검 도구의 기본값
+    today: date | None = None
 
 
 def load_expectations(samples_dir: Path) -> list[Expectation]:
@@ -40,6 +45,8 @@ def load_expectations(samples_dir: Path) -> list[Expectation]:
                 input_path=samples_dir / spec["input"],
                 match_keywords=tuple(spec.get("match_keywords", ())),
                 draft=spec["draft"],
+                accept=spec.get("accept", {}),
+                today=date.fromisoformat(spec["today"]) if spec.get("today") else None,
             )
         )
     return expectations
@@ -67,10 +74,14 @@ class FakeLLM(LLMClient):
         started = time.perf_counter()
         if self.delay_seconds:
             time.sleep(self.delay_seconds)
-        if request.purpose == "revise":
-            data = self._revise(request.context)
+        from gachi.core.extractor import to_llm_output
+
+        if request.purpose == "categorize":
+            data = {"category": self._extract(request.context).get("category", "모름")}
+        elif request.purpose == "revise":
+            data = to_llm_output(self._revise(request.context))
         else:
-            data = self._extract(request.context)
+            data = to_llm_output(self._extract(request.context))
         return LLMResult(data=data, model=self.name, elapsed_seconds=time.perf_counter() - started)
 
     # ── 추출 ────────────────────────────────────────────────

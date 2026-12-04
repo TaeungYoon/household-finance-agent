@@ -101,3 +101,10 @@ def test_environment_overrides_env_file(tmp_path: Path):
     s = load_settings(env_file=env_file, environ={"LLM_PROVIDER": "ollama", "LLM_MODEL": "gemma3:4b"})
     assert s.llm_provider == "ollama"
     assert s.llm_model == "gemma3:4b"
+
+
+def test_ollama_tuning_settings():
+    s = load()
+    assert (s.ollama_keep_alive, s.ollama_num_ctx) == ("10m", 4096)
+    text = problems_of(OLLAMA_KEEP_ALIVE="forever", OLLAMA_NUM_CTX="100")
+    assert "OLLAMA_KEEP_ALIVE" in text and "OLLAMA_NUM_CTX" in text

@@ -9,7 +9,7 @@ import io
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-DEFAULT_MAX_SIDE = 1500
+DEFAULT_MAX_SIDE = 1000  # 2-1단계: CPU 로컬 모델 속도 때문에 1500 → 1000
 
 
 class InvalidImage(ValueError):

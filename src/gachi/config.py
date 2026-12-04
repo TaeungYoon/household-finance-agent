@@ -39,6 +39,8 @@ class Settings:
     llm_text_model: str | None
     ollama_host: str
     llm_timeout_seconds: int
+    ollama_keep_alive: str
+    ollama_num_ctx: int
     google_service_account_file: Path
     timezone: ZoneInfo
     data_dir: Path
@@ -145,6 +147,19 @@ def load_settings(
     except ValueError:
         problems.append("LLM_TIMEOUT_SECONDS는 1 이상의 정수여야 해요")
 
+    keep_alive = get("OLLAMA_KEEP_ALIVE", "10m")
+    if not re.fullmatch(r"-?\d+[smh]?", keep_alive):
+        problems.append("OLLAMA_KEEP_ALIVE는 10m, 1h, 0 같은 형식이어야 해요")
+
+    num_ctx_raw = get("OLLAMA_NUM_CTX", "4096")
+    num_ctx = 0
+    try:
+        num_ctx = int(num_ctx_raw)
+        if num_ctx < 1024:
+            raise ValueError
+    except ValueError:
+        problems.append("OLLAMA_NUM_CTX는 1024 이상의 정수여야 해요")
+
     tz_name = get("TIMEZONE", "Asia/Seoul")
     timezone = None
     try:
@@ -170,6 +185,8 @@ def load_settings(
         llm_text_model=get("LLM_TEXT_MODEL"),
         ollama_host=ollama_host,
         llm_timeout_seconds=timeout,
+        ollama_keep_alive=keep_alive,
+        ollama_num_ctx=num_ctx,
         google_service_account_file=key_file,
         timezone=timezone,
         data_dir=data_dir,
