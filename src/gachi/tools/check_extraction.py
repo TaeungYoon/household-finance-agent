@@ -71,16 +71,17 @@ def run(extractor: Extractor, samples_dir: Path, only: str | None = None, *, sho
         if only and exp.name != only:
             continue
         expected = ExpenseDraft.model_validate(exp.draft)
+        today = exp.today or SAMPLE_TODAY
         started = time.perf_counter()
         try:
             if exp.input_path.suffix.lower() in IMAGE_SUFFIXES:
-                out = extractor.extract(image=exp.input_path.read_bytes(), today=SAMPLE_TODAY, categories=categories)
+                out = extractor.extract(image=exp.input_path.read_bytes(), today=today, categories=categories)
             else:
-                out = extractor.extract(text=exp.input_path.read_text(encoding="utf-8"), today=SAMPLE_TODAY, categories=categories)
+                out = extractor.extract(text=exp.input_path.read_text(encoding="utf-8"), today=today, categories=categories)
             results.append(SampleResult(exp.name, time.perf_counter() - started, compare(expected, out.draft, exp.accept)))
             if show:
                 d = out.draft
-                print(f"   ↳ {d.date} {d.time} | {d.transaction_type} | {d.merchant_items_label()} | {d.category} | {d.amount} | {d.payment_label()} | 빠짐: {d.missing_fields}")
+                print(f"   ↳ [{out.model}] {d.date} {d.time} | {d.transaction_type} | {d.merchant_items_label()} | {d.category} | {d.amount} | {d.payment_label()} | 빠짐: {d.missing_fields}")
         except LLMError as error:
             results.append(SampleResult(exp.name, time.perf_counter() - started, {}, f"{type(error).__name__}: {error}"))
         print_result(results[-1])
@@ -115,6 +116,7 @@ def main() -> None:
     parser.add_argument("--only", help="샘플 하나만 (예: receipt_happy_mart)")
     parser.add_argument("--samples", type=Path, default=SAMPLES_DIR, help="샘플 폴더 (expected/ 하위 폴더에 정답)")
     parser.add_argument("--show", action="store_true", help="모델이 뽑은 값을 함께 보여 줌")
+    parser.add_argument("--max-side", type=int, help="영수증 사진 긴 변 픽셀 (기본 1000)")
     args = parser.parse_args()
 
     settings = load_settings()
@@ -124,7 +126,8 @@ def main() -> None:
         settings = replace(settings, llm_model=args.model, llm_text_model=None)
     llm, text_llm = create_llms(settings)
     print(f"LLM: {settings.llm_provider}" + (f" / {settings.llm_model}" if settings.llm_provider != "fake" else "") + "\n")
-    results = run(Extractor(llm, text_llm=text_llm), args.samples, args.only, show=args.show)
+    extractor = Extractor(llm, text_llm=text_llm, **({"max_image_side": args.max_side} if args.max_side else {}))
+    results = run(extractor, args.samples, args.only, show=args.show)
     print(summary(results))
 
 

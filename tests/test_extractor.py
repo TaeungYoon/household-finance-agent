@@ -93,9 +93,11 @@ def test_yesterday_receipt_keeps_its_own_date(extractor):
 
 def test_revise_changes_only_what_user_said(extractor):
     first = extractor.extract(text=sample_text("card_coupang.txt"), today=TODAY, categories=CATEGORIES).draft
+    assert first.category == UNKNOWN_CATEGORY  # 쿠팡은 종합몰 → 추측하지 않음
     revised = extractor.revise(first, "아이 기저귀라서 육아야", today=TODAY, categories=CATEGORIES).draft
     assert revised.category == "육아"
-    assert revised.model_dump(exclude={"category"}) == first.model_dump(exclude={"category"})
+    assert "category" not in revised.missing_fields
+    assert revised.model_dump(exclude={"category", "missing_fields"}) == first.model_dump(exclude={"category", "missing_fields"})
 
 
 def test_revise_fills_unknown_category_and_clears_missing(extractor):
@@ -107,7 +109,7 @@ def test_revise_fills_unknown_category_and_clears_missing(extractor):
 
 # ── 요청 내용: 프롬프트·스키마 ───────────────────────────────────
 def test_request_contains_today_categories_and_schema(fake, extractor):
-    extractor.extract(text="삼성1234승인 맥도날드", today=TODAY, categories=["외식", "반려동물"])
+    extractor.extract(text="어제 맥도날드에서 9,000원 썼어", today=TODAY, categories=["외식", "반려동물"])
     request = fake.requests[-1]
     assert request.system == SYSTEM_PROMPT  # 고정 프롬프트 (캐싱·일관성)
     assert "2025-11-30" in request.user_text
@@ -130,21 +132,33 @@ def test_text_and_image_together_is_an_error(extractor):
 
 def test_text_only_input_uses_text_llm():
     image_llm, text_llm = ScriptedLLM(), ScriptedLLM({"is_expense": False})
-    Extractor(image_llm, text_llm=text_llm).extract(text="안녕", today=TODAY, categories=CATEGORIES)
+    Extractor(image_llm, text_llm=text_llm).extract(text="안녕 5,000원", today=TODAY, categories=CATEGORIES)
     assert (image_llm.calls, text_llm.calls) == (0, 1)
 
 
 # ── core 규칙: 추측 금지 ─────────────────────────────────────────
 def test_category_outside_the_list_becomes_unknown():
     llm = ScriptedLLM({"is_expense": True, "date": "2025-11-30", "amount": 5000, "category": "간식"})
-    draft = Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES).draft
+    draft = Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES).draft
     assert draft.category == UNKNOWN_CATEGORY
     assert "category" in draft.missing_fields
 
 
 def test_missing_values_are_listed_even_if_model_forgets():
-    draft = normalize(ExpenseDraft(is_expense=True, category="외식"), CATEGORIES)
+    draft = normalize(ExpenseDraft(is_expense=True, payment_method="card", category="외식"), CATEGORIES)
     assert draft.missing_fields == ["date", "amount"]
+
+
+def test_nothing_payment_like_is_not_an_expense():
+    # 금액·결제수단·품목이 모두 없으면 지출로 보지 않음 (작은 모델이 "오늘 저녁 뭐 먹지?"를 지출로 판단한 사례)
+    draft = normalize(ExpenseDraft(is_expense=True, merchant="오늘 저녁 뭐 먹지?", category="외식"), CATEGORIES)
+    assert draft.is_expense is False
+
+
+def test_unreadable_amount_with_items_is_still_an_expense():
+    draft = normalize(ExpenseDraft(is_expense=True, items=["딸기"], category="장보기"), CATEGORIES)
+    assert draft.is_expense is True
+    assert "amount" in draft.missing_fields
 
 
 def test_filled_values_are_removed_from_missing():
@@ -157,13 +171,13 @@ def test_filled_values_are_removed_from_missing():
 
 def test_extra_fields_from_model_are_ignored():
     llm = ScriptedLLM({"is_expense": False, "confidence": 0.3})
-    assert Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES).draft.is_expense is False
+    assert Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES).draft.is_expense is False
 
 
 # ── 오류 처리 (EX-08) ───────────────────────────────────────────
 def test_bad_output_is_retried_once():
     llm = ScriptedLLM({"is_expense": "글쎄요"}, {"is_expense": False})
-    result = Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES)
+    result = Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES)
     assert result.attempts == 2
     assert llm.calls == 2
 
@@ -171,18 +185,18 @@ def test_bad_output_is_retried_once():
 def test_bad_output_twice_raises_bad_output():
     llm = ScriptedLLM(["not", "a", "dict"], {"is_expense": "글쎄요"})
     with pytest.raises(LLMBadOutput):
-        Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES)
+        Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES)
 
 
 def test_adapter_bad_output_is_retried():
     llm = ScriptedLLM(LLMBadOutput("JSON 아님"), {"is_expense": False})
-    assert Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES).attempts == 2
+    assert Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES).attempts == 2
 
 
 def test_unavailable_is_not_retried_and_passes_through():
     llm = ScriptedLLM(LLMUnavailable("ollama 꺼짐"))
     with pytest.raises(LLMUnavailable):
-        Extractor(llm).extract(text="x", today=TODAY, categories=CATEGORIES)
+        Extractor(llm).extract(text="9,000원 썼어", today=TODAY, categories=CATEGORIES)
     assert llm.calls == 1
 
 
@@ -256,3 +270,54 @@ def test_round_trip_keeps_values():
     again = ExpenseDraft.model_validate(from_llm_output(to_llm_output(first)))
     for name in ("date", "time", "merchant", "amount", "payment_method", "card_issuer", "card_last4", "category"):
         assert getattr(again, name) == getattr(first, name)
+
+
+# ── 카드 문자: 규칙으로 먼저 읽고 LLM에는 분류만 (2-1단계 결정 ①) ──────────
+def test_card_message_uses_rules_and_asks_llm_only_for_category(fake, extractor):
+    result = extractor.extract(text=sample_text("card_mcdonalds.txt"), today=TODAY, categories=CATEGORIES)
+    assert result.model == "규칙+fake"
+    assert [r.purpose for r in fake.requests] == ["categorize"]
+    assert fake.requests[0].json_schema["required"] == ["category"]
+    assert result.draft.evidence["amount"] == "10,000원"
+
+
+def test_card_message_still_works_when_llm_is_down():
+    llm = ScriptedLLM(LLMUnavailable("ollama 꺼짐"))
+    result = Extractor(llm).extract(text=sample_text("card_mcdonalds.txt"), today=TODAY, categories=CATEGORIES)
+    assert result.model == "규칙"
+    assert (result.draft.amount, result.draft.category) == (10000, UNKNOWN_CATEGORY)
+    assert "category" in result.draft.missing_fields
+
+
+def test_category_answer_outside_list_becomes_unknown_for_card_message():
+    llm = ScriptedLLM({"category": "간식"})
+    draft = Extractor(llm).extract(text=sample_text("card_mcdonalds.txt"), today=TODAY, categories=CATEGORIES).draft
+    assert draft.category == UNKNOWN_CATEGORY
+
+
+def test_text_without_any_amount_is_not_expense_without_calling_llm(fake, extractor):
+    result = extractor.extract(text="오늘 저녁 뭐 먹지?", today=TODAY, categories=CATEGORIES)
+    assert result.draft.is_expense is False
+    assert result.model == "규칙"
+    assert fake.requests == []
+
+
+def test_unrecognized_message_with_amount_falls_back_to_full_llm_extraction(fake, extractor):
+    extractor.extract(text="어제 엄마 생일 선물 50,000원 현금으로 샀어", today=TODAY, categories=CATEGORIES)
+    assert fake.requests[-1].purpose == "extract"
+
+
+def test_image_request_does_not_include_today(fake, extractor):
+    extractor.extract(image=sample_bytes("receipt_happy_mart.png"), today=TODAY, categories=CATEGORIES)
+    assert "2025-11-30" not in fake.requests[-1].user_text
+
+
+def test_default_image_side_is_1000(fake, extractor):
+    big = make_jpeg(3000, 4000)
+    extractor.extract(image=big, today=TODAY, categories=CATEGORIES)
+    sent = Image.open(io.BytesIO(fake.requests[-1].images[0].data))
+    assert max(sent.size) == 1000
+
+
+def test_prompt_tells_model_to_leave_masked_card_numbers_blank():
+    assert "*로 가려져" in SYSTEM_PROMPT

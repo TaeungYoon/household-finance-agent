@@ -31,6 +31,8 @@ class Expectation:
     draft: dict[str, Any]
     # 정답이 하나가 아닐 때 허용하는 값 (예: 품목이 섞인 영수증의 분류) — 정확도 점검용
     accept: dict[str, list[Any]] = field(default_factory=dict)
+    # 이 샘플을 점검할 때 쓸 '오늘 날짜' (실제 영수증처럼 날짜가 다른 샘플용). 없으면 점검 도구의 기본값
+    today: date | None = None
 
 
 def load_expectations(samples_dir: Path) -> list[Expectation]:
@@ -44,6 +46,7 @@ def load_expectations(samples_dir: Path) -> list[Expectation]:
                 match_keywords=tuple(spec.get("match_keywords", ())),
                 draft=spec["draft"],
                 accept=spec.get("accept", {}),
+                today=date.fromisoformat(spec["today"]) if spec.get("today") else None,
             )
         )
     return expectations
@@ -73,7 +76,9 @@ class FakeLLM(LLMClient):
             time.sleep(self.delay_seconds)
         from gachi.core.extractor import to_llm_output
 
-        if request.purpose == "revise":
+        if request.purpose == "categorize":
+            data = {"category": self._extract(request.context).get("category", "모름")}
+        elif request.purpose == "revise":
             data = to_llm_output(self._revise(request.context))
         else:
             data = to_llm_output(self._extract(request.context))
