@@ -1,0 +1,26 @@
+{
+  "input": "card_mcdonalds.txt",
+  "match_keywords": [
+    "맥도날드"
+  ],
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": "2025-11-30",
+    "time": "18:00",
+    "merchant": "맥도날드",
+    "items": [],
+    "amount": 10000,
+    "payment_method": "card",
+    "card_issuer": "삼성",
+    "card_last4": "1234",
+    "category": "외식",
+    "evidence": {
+      "amount": "10,000원 일시불",
+      "date": "11/30 18:00",
+      "merchant": "맥도날드",
+      "card_last4": "삼성1234승인"
+    },
+    "missing_fields": []
+  }
+}

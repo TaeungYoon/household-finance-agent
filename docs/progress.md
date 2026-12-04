@@ -6,8 +6,8 @@
 |---|---|---|---|
 | R | 요구사항 문서 (`docs/requirements.md`) | ✅ 완료 | v1.0 확정. 결정: Claude API 미사용(가짜 LLM + Ollama), 결제자 웅이·별이, 중복은 사용자에게 질문, 시트 원문은 근거 문구만 |
 | 0 | 준비: 텔레그램 봇 토큰, 구글 서비스 계정, Ollama 설치, `.env` | ✅ 완료 | 점검 통과(토큰 유효, privacy Disable, 키 형식 OK, Ollama 0.40.21 + 모델 2개). **남은 일: 별이 텔레그램 ID 추가** |
-| 1 | 프로젝트 뼈대: pyproject, config, models, categories | ✅ 완료 | 테스트 35개 통과. `python -m gachi.config`로 설정 점검. `card_issuer` 필드 추가(§5.3) |
-| 2 | 추출기 (`core/extractor.py`) + LLM 구조(`core/llm/`) + 가짜 LLM + 샘플 정답 | ⬜ | 모델 없이 테스트 |
+| 1 | 프로젝트 뼈대: pyproject, config, models, categories | ✅ 완료 | PR #2 머지됨. 테스트 35개 통과. `card_issuer` 필드 추가(§5.3) |
+| 2 | 추출기 (`core/extractor.py`) + LLM 구조(`core/llm/`) + 가짜 LLM + 샘플 정답 | ✅ 완료 | 테스트 60개 통과. 샘플 8개(문자 5, 가상 영수증 3) 정답 8/8 |
 | 2-1 | 로컬 모델: `core/llm/ollama.py` + 후보 모델 2개 비교 → 하나 선택, NFR-01 목표 확정 | ⬜ | 사전 측정(간단 문자, 모델 처음 올릴 때): qwen2.5vl:3b 24.9초 / gemma3:4b 16.9초. 대부분 모델 올리는 시간 |
 | 3 | 시트 연동 (`core/sheets.py`) + 템플릿 작성 | ⬜ | |
 | 4 | core 대화 흐름 + CLI 어댑터 | ⬜ | 가짜 LLM으로 |

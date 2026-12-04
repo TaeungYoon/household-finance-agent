@@ -1,0 +1,25 @@
+{
+  "input": "kakao_shinhan_kidsmall.txt",
+  "match_keywords": [
+    "아이옷몰"
+  ],
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": "2025-11-30",
+    "time": "12:15",
+    "merchant": "아이옷몰",
+    "items": [],
+    "amount": 35000,
+    "payment_method": "card",
+    "card_issuer": "신한",
+    "card_last4": "9012",
+    "category": "육아",
+    "evidence": {
+      "amount": "35,000원 일시불",
+      "date": "11/30 12:15",
+      "merchant": "아이옷몰"
+    },
+    "missing_fields": []
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "input": "card_coupang.txt",
+  "match_keywords": [
+    "쿠팡"
+  ],
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": "2025-11-30",
+    "time": "20:10",
+    "merchant": "쿠팡",
+    "items": [],
+    "amount": 32000,
+    "payment_method": "card",
+    "card_issuer": "현대",
+    "card_last4": "5678",
+    "category": "생활용품",
+    "evidence": {
+      "amount": "32,000원 일시불",
+      "date": "11/30 20:10",
+      "merchant": "쿠팡"
+    },
+    "missing_fields": []
+  }
+}

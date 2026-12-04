@@ -1,0 +1,25 @@
+{
+  "input": "receipt_simple_store.png",
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": null,
+    "time": null,
+    "merchant": "○○상회",
+    "items": [],
+    "amount": 15000,
+    "payment_method": "unknown",
+    "card_issuer": null,
+    "card_last4": null,
+    "category": "모름",
+    "evidence": {
+      "amount": "금액: 15,000원",
+      "merchant": "상호: ○○상회"
+    },
+    "missing_fields": [
+      "date",
+      "items",
+      "category"
+    ]
+  }
+}

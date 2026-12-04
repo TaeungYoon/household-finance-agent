@@ -1,0 +1,26 @@
+{
+  "input": "receipt_happy_mart.png",
+  "draft": {
+    "is_expense": true,
+    "transaction_type": "approval",
+    "date": "2025-11-30",
+    "time": "17:42",
+    "merchant": "행복마트",
+    "items": [
+      "딸기 1팩",
+      "우유 900ml"
+    ],
+    "amount": 7800,
+    "payment_method": "cash",
+    "card_issuer": null,
+    "card_last4": null,
+    "category": "장보기",
+    "evidence": {
+      "amount": "합계 7,800",
+      "payment_method": "현금 7,800",
+      "merchant": "행복마트",
+      "date": "2025-11-30 17:42"
+    },
+    "missing_fields": []
+  }
+}
