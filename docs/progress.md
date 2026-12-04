@@ -5,7 +5,7 @@
 | 단계 | 내용 | 상태 | 메모 |
 |---|---|---|---|
 | R | 요구사항 문서 (`docs/requirements.md`) | ✅ 완료 | v1.0 확정. 결정: Claude API 미사용(가짜 LLM + Ollama), 결제자 웅이·별이, 중복은 사용자에게 질문, 시트 원문은 근거 문구만 |
-| 0 | 준비: 텔레그램 봇 토큰, 구글 서비스 계정, Ollama 설치, `.env` | ⬜ | 사용자가 직접 할 일 (README 안내). LLM API 키 필요 없음 |
+| 0 | 준비: 텔레그램 봇 토큰, 구글 서비스 계정, Ollama 설치, `.env` | 🔄 사용자 작업 중 | 안내서 `docs/setup.md`, `.env.example`, `.gitignore`(.env·secrets/ 제외) 작성. 체크리스트 완료 후 점검 |
 | 1 | 프로젝트 뼈대: requirements, config, models, categories | ⬜ | |
 | 2 | 추출기 (`core/extractor.py`) + LLM 구조(`core/llm/`) + 가짜 LLM + 샘플 정답 | ⬜ | 모델 없이 테스트 |
 | 2-1 | 로컬 모델: `core/llm/ollama.py` + 후보 모델 2개 비교 → 하나 선택, NFR-01 목표 확정 | ⬜ | 정확도·처리 시간·메모리 측정 |
