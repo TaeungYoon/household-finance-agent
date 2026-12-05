@@ -6,6 +6,7 @@ from gachi.core.extractor import Extractor
 from gachi.core.llm.factory import create_llms
 from gachi.core.sheets import open_spreadsheet, service_account_email
 from gachi.core.store import ChatStore
+from gachi.core.usage import UsageLog
 
 
 def build_agent(settings: Settings) -> Agent:
@@ -17,4 +18,5 @@ def build_agent(settings: Settings) -> Agent:
         store=ChatStore(settings.data_dir / "chats.json"),
         open_sheet=lambda sheet_id: open_spreadsheet(key_file, sheet_id),
         service_email=service_account_email(key_file),
+        usage=UsageLog(settings.data_dir / "usage.jsonl"),
     )

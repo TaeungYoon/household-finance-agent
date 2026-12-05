@@ -30,6 +30,7 @@ from gachi.core.pending import ChatState, PendingDraft, PendingStore
 from gachi.core.sheets import LedgerRecord, LedgerSheet, SheetError, ensure_template, parse_sheet_id
 from gachi.core.store import ChatLink, ChatStore
 from gachi.core.types import Choice, IncomingMessage, Reply
+from gachi.core.usage import DraftTrace, UsageLog
 
 ONBOARD_CHOICES = (
     Choice("📄 있어요, 연결할게요", "onboard:have"),
@@ -48,6 +49,7 @@ class Agent:
         open_sheet: Callable[[str], Any],
         service_email: str,
         clock: Callable[[], datetime] | None = None,
+        usage: UsageLog | None = None,
     ):
         self.settings = settings
         self.extractor = extractor
@@ -56,6 +58,7 @@ class Agent:
         self.service_email = service_email
         self.clock = clock or (lambda: datetime.now(settings.timezone).replace(tzinfo=None))
         self.payers = list(dict.fromkeys(settings.allowed_users.values()))
+        self.usage = usage or UsageLog(None)  # 7단계: 건별 결과·처리 시간 (결제 내용 없음)
         self.pending = PendingStore()
         self._sheets: dict[str, LedgerSheet] = {}
         self._llm_lock = threading.Lock()  # 로컬 모델은 한 번에 한 건만 (FR-21)
@@ -170,19 +173,27 @@ class Agent:
             categories = self._sheet(msg.chat_key).categories()
         except SheetError as error:
             return Reply(str(error))
+        started = self.clock()
+        source = "receipt" if msg.image is not None else "text"
         try:
             if msg.image is not None:
                 result = self._with_llm(lambda: self.extractor.extract(image=msg.image, today=today, categories=categories))
             else:
                 result = self._with_llm(lambda: self.extractor.extract(text=msg.text, today=today, categories=categories))
         except InvalidImage:
+            self.usage.early(msg.chat_key, "invalid_image", source, self.clock())
             return Reply(fmt.INVALID_IMAGE)
         except LLMError:
+            self.usage.early(msg.chat_key, "llm_failed", source, self.clock())
             return Reply(fmt.LLM_FAILED)  # EX-08
 
+        if source == "text" and result.model.startswith("규칙"):
+            source = "card_text"
         if not result.draft.is_expense:
+            self.usage.early(msg.chat_key, "not_expense", source, self.clock(), result.elapsed_seconds, result.model)
             return Reply(fmt.NOT_EXPENSE)  # EX-01
         pending = self.pending.add(msg.chat_key, payer, result.draft, categories)
+        pending.trace = DraftTrace(source, result.model, result.elapsed_seconds, started)
         return self._next_step(pending)
 
     # ── 다음 할 일: 빠진 값 질문 → 확인 카드 ─────────────────────
@@ -203,6 +214,8 @@ class Agent:
         for field in ASK_ORDER:
             if missing[field]:
                 state.awaiting_field = (pending.draft_id, field)
+                if pending.trace and field not in pending.trace.asked:
+                    pending.trace.asked.append(field)
                 choices: tuple[Choice, ...] = ()
                 if field == "category":
                     choices = tuple(
@@ -280,10 +293,14 @@ class Agent:
             return Reply(fmt.retry_field("category") + "\n\n" + reply.text, reply.choices)
         pending.draft = pending.draft.model_copy(update={"category": result.draft.category})
         pending.draft = normalize(pending.draft, pending.categories)
+        if pending.trace:
+            pending.trace.touched.add("category")
         return self._next_step(pending)
 
     def _update(self, pending: PendingDraft, *, evidence_key: str | None = None, evidence: str | None = None, **values) -> Reply:
         update: dict[str, Any] = dict(values)
+        if pending.trace:
+            pending.trace.touched |= set(values)
         if evidence_key and evidence:
             update["evidence"] = {**pending.draft.evidence, evidence_key: evidence}
         update["missing_fields"] = [f for f in pending.draft.missing_fields if f not in values]
@@ -306,7 +323,7 @@ class Agent:
             pending.duplicate_checked = True
             return self._confirm(msg, payer, pending)
         if kind == "dupsame":  # "같은 결제예요" → 기록 안 함
-            self.pending.pop(msg.chat_key, draft_id)
+            self._finish(self.pending.pop(msg.chat_key, draft_id), "cancelled")
             return Reply("이미 기록된 내역이라 기록하지 않았어요.")
         if kind == "undo":
             return self._delete_original(msg, pending)
@@ -317,7 +334,7 @@ class Agent:
             state.awaiting_correction = draft_id
             return Reply(fmt.ASK_CORRECTION, (Choice("❌ 취소", f"cancel:{draft_id}"),))
         if kind == "cancel":
-            self.pending.pop(msg.chat_key, draft_id)
+            self._finish(self.pending.pop(msg.chat_key, draft_id), "cancelled")
             return Reply(fmt.CANCELLED)
         return Reply(fmt.EXPIRED)
 
@@ -339,6 +356,8 @@ class Agent:
             if draft.transaction_type == "approval" and not pending.duplicate_checked:
                 similar = sheet.similar(draft.date, draft.amount)
                 if similar:  # EX-06: 중복인지는 사용자가 정함
+                    if pending.trace:
+                        pending.trace.duplicate_asked = True
                     return Reply(
                         fmt.duplicate_question(similar, now.date()),
                         (
@@ -350,7 +369,7 @@ class Agent:
             total = sheet.daily_total(now.date())
         except SheetError as error:
             return Reply(f"{error}\n(아직 기록하지 않았어요. 다시 눌러 주세요)", (Choice("✅ 기록", f"confirm:{pending.draft_id}"),))
-        self.pending.pop(msg.chat_key, pending.draft_id)
+        self._finish(self.pending.pop(msg.chat_key, pending.draft_id), "recorded")
         done = "기록했어요 ✅"
         if draft.date != now.date():
             done += f" ({fmt.short_day(draft.date, now.date())} 지출로 기록)"
@@ -366,7 +385,7 @@ class Agent:
             total = sheet.daily_total(self.clock().date())
         except SheetError as error:
             return Reply(str(error))
-        self.pending.pop(msg.chat_key, pending.draft_id)
+        self._finish(self.pending.pop(msg.chat_key, pending.draft_id), "deleted_original")
         today = self.clock().date()
         return Reply(
             f"원래 내역({fmt.short_day(target.date, today)} {target.merchant_items} {fmt.won(target.amount)})을 지웠어요 🗑\n"
@@ -387,6 +406,16 @@ class Agent:
         except LLMError:
             state.awaiting_correction = pending.draft_id
             return Reply(fmt.LLM_FAILED)
+        if pending.trace:
+            before, after = pending.draft, result.draft
+            pending.trace.touched |= {
+                name for name in ("date", "amount", "category", "merchant", "payment_method", "transaction_type")
+                if getattr(before, name) != getattr(after, name)
+            } or {"edit"}
         pending.draft = result.draft
         pending.duplicate_checked = False
         return self._next_step(pending)
+
+    def _finish(self, pending: PendingDraft | None, outcome: str) -> None:
+        if pending is not None and pending.trace is not None:
+            self.usage.finish(pending.chat_key, pending.trace, outcome, self.clock())
