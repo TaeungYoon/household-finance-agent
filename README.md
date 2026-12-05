@@ -20,6 +20,7 @@ pip install -e ".[dev]"
 ## 자주 쓰는 명령
 | 명령 | 하는 일 |
 |---|---|
+| `python -m gachi.main` | 같이장부 실행 (`.env`의 `CHANNEL`: telegram 또는 cli) |
 | `pytest` | 자동 테스트 실행 |
 | `python -m gachi.channels.cli` | 터미널에서 봇과 대화해 보기 (`/as 별이`, `/photo 파일`, 번호로 선택) |
 | `python -m gachi.tools.check_sheet <시트 주소>` | 실제 구글 시트 연결 점검 |
@@ -42,4 +43,4 @@ samples/              결제 문자·가상 영수증 샘플, expected/(정답)
 tests/                자동 테스트
 docs/                 요구사항, 준비 안내서, 진행 현황
 ```
-4단계에서 `core/agent.py`(대화 흐름), `core/types.py`(창구 공통 형식), `core/store.py`(채팅방↔시트 연결), `channels/cli.py`(터미널 창구)가 추가되었습니다. 6단계에서 `channels/telegram.py`가 추가됩니다.
+4단계에서 `core/agent.py`(대화 흐름), `core/types.py`(창구 공통 형식), `core/store.py`(채팅방↔시트 연결), `channels/cli.py`(터미널 창구)가 추가되었습니다. 6단계에서 `channels/telegram.py`(텔레그램 창구)와 `main.py`(실행 진입점)가 추가되었습니다.

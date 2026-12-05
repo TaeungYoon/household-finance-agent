@@ -8,7 +8,6 @@ version = "0.1.0"
 description = "같이장부: 부부 공동 가계부 에이전트"
 requires-python = ">=3.11"
 # 단계별로 필요한 패키지를 추가합니다.
-#  - 6단계: python-telegram-bot
 dependencies = [
     "pydantic>=2.6",
     "python-dotenv>=1.0",
@@ -16,6 +15,7 @@ dependencies = [
     "pillow>=10.0",  # 영수증 사진 회전·크기 조정
     "ollama>=0.4",  # 로컬 모델 호출
     "gspread>=6.1",  # 구글 시트
+    "python-telegram-bot>=21.0",  # 텔레그램 창구
 ]
 
 [project.optional-dependencies]
