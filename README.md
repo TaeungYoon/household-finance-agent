@@ -6,6 +6,7 @@
 - 요구사항: [`docs/requirements.md`](docs/requirements.md)
 - 준비 안내서(0단계): [`docs/setup.md`](docs/setup.md)
 - 진행 현황: [`docs/progress.md`](docs/progress.md)
+- 실사용 검증 체크리스트(7단계): [`docs/acceptance.md`](docs/acceptance.md)
 
 ## 개발 환경 (Windows, PowerShell)
 Python 3.11 이상이 필요합니다.
@@ -21,6 +22,7 @@ pip install -e ".[dev]"
 | 명령 | 하는 일 |
 |---|---|
 | `python -m gachi.main` | 같이장부 실행 (`.env`의 `CHANNEL`: telegram 또는 cli) |
+| `python -m gachi.tools.usage_report` | 실사용 보고서 (그대로 기록한 비율, 처리 시간, 많이 고친 값, 사용한 날) |
 | `pytest` | 자동 테스트 실행 |
 | `python -m gachi.channels.cli` | 터미널에서 봇과 대화해 보기 (`/as 별이`, `/photo 파일`, 번호로 선택) |
 | `python -m gachi.tools.check_sheet <시트 주소>` | 실제 구글 시트 연결 점검 |

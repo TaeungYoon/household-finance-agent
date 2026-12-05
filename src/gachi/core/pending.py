@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from gachi.core.models import ExpenseDraft
 from gachi.core.sheets import LedgerRecord
+from gachi.core.usage import DraftTrace
 
 
 @dataclass
@@ -20,6 +21,7 @@ class PendingDraft:
     categories: list[str] = field(default_factory=list)  # 분류 버튼 번호 → 이름
     duplicate_checked: bool = False  # EX-06 질문에 "다른 결제예요"라고 답함
     cancel_target: LedgerRecord | None = None  # EX-05 지울 수 있는 원래 결제 기록
+    trace: DraftTrace | None = None  # 7단계 사용 기록용 (결제 내용 없음)
 
 
 @dataclass
