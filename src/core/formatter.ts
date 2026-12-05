@@ -140,4 +140,4 @@ export const ASK_CORRECTION =
 export const CANCELLED = "기록하지 않았어요.";
 export const INVALID_IMAGE = "사진을 읽을 수 없어요. 다른 사진으로 다시 보내주세요.";
 export const QUEUED = "⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.";
-export const READING_RECEIPT = "🧾 영수증 읽는 중이에요… (1~3분쯤 걸려요)";
+export const READING_RECEIPT = "🧾 영수증 읽는 중이에요… (10초쯤 걸려요)";

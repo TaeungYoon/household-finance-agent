@@ -32,8 +32,19 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 |---|---|---|---|
 | C0 | 준비: 계정·`cf` 로그인, 안내서(`docs/setup-cloudflare.md`), 요구사항 v2.0 | ✅ 완료 | 결정: Workers AI 사용(NFR-05 개정), TypeScript로 옮긴 뒤 Python 삭제 |
 | C1 | TypeScript 뼈대 + 순수 로직 | ✅ 완료 | vitest 71개 통과(Workers 런타임), 타입 검사 통과. models·categories·cardParser·answers·formatter·dates |
-| C2 | Workers AI + extractor + 모델 비교 | ⬜ | |
+| C2 | Workers AI + extractor + 모델 비교 | ✅ 완료 | **llama-4-scout 선택**: 가상 8/8, 실제 영수증 1/1, 문자 약 1초·영수증 3~13초. vitest 99개 통과 |
 | C3 | 구글 시트 REST(JWT) | ⬜ | |
 | C4 | 대화 흐름 + Durable Object + D1 + `/report` | ⬜ | |
 | C5 | 텔레그램 webhook + 배포 + 실사용 재확인 | ⬜ | PC 봇 끄기 |
 | C6 | Python 삭제, 문서 정리 | ⬜ | |
+
+
+### C2단계 측정 기록 (Workers AI, 실제 호출)
+| 모델 | 가상 샘플 8개 | 실제 영수증 | 문자 평균 | 영수증 평균 | 비고 |
+|---|---|---|---|---|---|
+| **llama-4-scout-17b-16e** | **8/8** | **1/1** | 약 0.9초 | 3.2초 (실제 13초) | 선택. 샘플 8개 약 165 neurons |
+| mistral-small-3.1-24b | 6/8 | 0/1 | 약 0.6초 | 3.1초 | 가게 이름 오독, 실제 영수증에서 JSON 형식 실패 |
+| gemma-3-12b | — | — | — | — | 이 계정에서 사용 불가(5018) |
+| (참고) qwen2.5vl:3b 로컬 | 2/8 | 금액만 | 4.4초 | 149초 | 2-1단계 |
+
+C2에서 고친 것: 프롬프트에 "가게 이름은 상호·가맹점명 칸, 맨 위나 아래" 추가(실제 영수증 가맹점 인식), 품목 없는 영수증은 코드에서 분류를 `모름`으로(EX-03, 모델이 "OO상회"를 장보기로 추측함).
