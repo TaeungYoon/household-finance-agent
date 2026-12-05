@@ -1,0 +1,121 @@
+/** 테스트용 가짜 Google Sheets API (메모리 안의 표). 실제 API처럼 범위 문자열을 해석합니다. */
+import type { SheetsApi } from "../src/core/google.ts";
+
+interface Tab {
+	title: string;
+	sheetId: number;
+	grid: string[][];
+}
+
+const colIndex = (letters: string) =>
+	[...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
+
+function parseRange(range: string): {
+	title: string;
+	startRow: number;
+	startCol: number;
+	endRow?: number;
+	endCol?: number;
+} {
+	const m = /^'((?:[^']|'')*)'!([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/.exec(range);
+	if (!m) throw new Error(`범위 형식이 달라요: ${range}`);
+	return {
+		title: m[1].replace(/''/g, "'"),
+		startCol: colIndex(m[2]),
+		startRow: m[3] ? Number(m[3]) - 1 : 0,
+		endCol: m[4] ? colIndex(m[4]) : undefined,
+		endRow: m[5] ? Number(m[5]) - 1 : undefined,
+	};
+}
+
+export class FakeSheetsApi implements SheetsApi {
+	tabs: Tab[] = [];
+	requests: Record<string, unknown>[] = [];
+	appendedWith: (string | number)[][] = [];
+	private nextId = 100;
+	denied = false;
+
+	constructor(initial: Record<string, (string | number)[][]> = {}) {
+		for (const [title, rows] of Object.entries(initial))
+			this.tabs.push({ title, sheetId: this.nextId++, grid: rows.map((r) => r.map(String)) });
+	}
+
+	tab(title: string): Tab {
+		const t = this.tabs.find((x) => x.title === title);
+		if (!t) throw new Error(`탭 없음: ${title}`);
+		return t;
+	}
+
+	titles() {
+		return this.tabs.map((t) => t.title);
+	}
+
+	private check() {
+		if (this.denied) throw new (class extends Error {})("denied");
+	}
+
+	async listSheets() {
+		this.check();
+		return this.tabs.map((t) => ({ title: t.title, sheetId: t.sheetId }));
+	}
+
+	async getValues(_id: string, range: string) {
+		this.check();
+		const r = parseRange(range);
+		const t = this.tab(r.title);
+		const rows = t.grid.slice(r.startRow, r.endRow === undefined ? undefined : r.endRow + 1);
+		const cut = rows.map((row) =>
+			row.slice(r.startCol, r.endCol === undefined ? undefined : r.endCol + 1),
+		);
+		// 실제 API처럼 줄 끝의 빈 칸과 끝쪽 빈 줄은 빼고 돌려줌
+		const trimmed = cut.map((row) => {
+			const copy = [...row];
+			while (copy.length && copy[copy.length - 1] === "") copy.pop();
+			return copy;
+		});
+		while (trimmed.length && trimmed[trimmed.length - 1].length === 0) trimmed.pop();
+		return trimmed;
+	}
+
+	async updateValues(_id: string, range: string, values: (string | number)[][]) {
+		const r = parseRange(range);
+		const t = this.tab(r.title);
+		values.forEach((row, i) => {
+			const target = (t.grid[r.startRow + i] ??= []);
+			row.forEach((v, j) => {
+				while (target.length < r.startCol + j) target.push("");
+				target[r.startCol + j] = String(v);
+			});
+		});
+	}
+
+	async appendValues(_id: string, range: string, values: (string | number)[][]) {
+		const t = this.tab(parseRange(range).title);
+		for (const row of values) {
+			this.appendedWith.push(row);
+			// USER_ENTERED + 금액 서식(#,##0)처럼 숫자는 천 단위 쉼표로 보인다고 가정
+			t.grid.push(row.map((v) => (typeof v === "number" ? v.toLocaleString("en-US") : v)));
+		}
+		const n = t.grid.length;
+		return `'${t.title}'!A${n}:I${n}`;
+	}
+
+	async batchUpdate(_id: string, requests: Record<string, unknown>[]) {
+		for (const req of requests) {
+			this.requests.push(req);
+			if ("addSheet" in req) {
+				const title = (req.addSheet as { properties: { title: string } }).properties.title;
+				if (this.tabs.some((t) => t.title === title)) throw new Error(`이미 있는 탭: ${title}`);
+				this.tabs.push({ title, sheetId: this.nextId++, grid: [] });
+			}
+			if ("deleteSheet" in req) throw new Error("탭을 삭제하면 안 됩니다");
+			if ("deleteDimension" in req) {
+				const { range } = req.deleteDimension as {
+					range: { sheetId: number; startIndex: number; endIndex: number };
+				};
+				const t = this.tabs.find((x) => x.sheetId === range.sheetId)!;
+				t.grid.splice(range.startIndex, range.endIndex - range.startIndex);
+			}
+		}
+	}
+}

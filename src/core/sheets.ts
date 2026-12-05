@@ -1,0 +1,303 @@
+/**
+ * 구글 시트 가계부 규칙 (요구사항 FR-03~05, FR-09, FR-14~15, EX-05~07, §5.1). Python sheets.py를 옮김.
+ *
+ * - 부부가 만든 기존 탭은 절대 수정·삭제하지 않습니다 (FR-04). 필요한 탭만 새로 만듭니다.
+ * - 오늘 합계는 매번 시트를 다시 읽어 계산합니다. 부부가 시트를 직접 고쳐도 합계가 맞습니다.
+ * - 사용자 입력에서 온 글자는 수식으로 실행되지 않게 처리합니다 (=, +, -, @로 시작하는 값).
+ */
+import { DEFAULT_CATEGORIES, resolveCategories } from "./categories.ts";
+import { InvalidSheetUrl, SheetError, type SheetsApi } from "./google.ts";
+import type { DailyTotal, LedgerRecord } from "./ledger.ts";
+import { LEDGER_COLUMNS, type LedgerRow, ledgerRowValues } from "./models.ts";
+
+export const LEDGER_TAB = "지출내역";
+export const ALT_LEDGER_TAB = "같이장부"; // 기존 `지출내역` 탭 형식이 다를 때 대신 쓰는 탭 (FR-05)
+export const CATEGORY_TAB = "분류표";
+export const CATEGORY_HEADER = "분류";
+
+export class SheetTemplateConflict extends SheetError {}
+
+const quote = (title: string) => `'${title.replace(/'/g, "''")}'`;
+
+/** 시트 주소나 ID에서 시트 ID를 뽑습니다 (FR-03). */
+export function parseSheetId(urlOrId: string): string {
+	const text = (urlOrId ?? "").trim();
+	const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/.exec(text);
+	if (m) return m[1];
+	if (/^[A-Za-z0-9_-]{20,}$/.test(text)) return text;
+	throw new InvalidSheetUrl(
+		"구글 시트 주소가 아닌 것 같아요. https://docs.google.com/spreadsheets/d/... 주소를 붙여 넣어 주세요",
+	);
+}
+
+// ── 템플릿 (FR-04, FR-05) ──────────────────────────────────────────
+export interface TemplateResult {
+	ledgerTab: string;
+	createdTabs: string[];
+}
+
+async function addSheet(
+	api: SheetsApi,
+	id: string,
+	title: string,
+	rows: number,
+	cols: number,
+): Promise<number> {
+	await api.batchUpdate(id, [
+		{ addSheet: { properties: { title, gridProperties: { rowCount: rows, columnCount: cols } } } },
+	]);
+	const created = (await api.listSheets(id)).find((s) => s.title === title);
+	if (!created) throw new SheetError(`'${title}' 탭을 만들지 못했어요`);
+	return created.sheetId;
+}
+
+async function setupLedger(
+	api: SheetsApi,
+	id: string,
+	title: string,
+	sheetId: number,
+	categoryTab: string,
+): Promise<void> {
+	await api.updateValues(id, `${quote(title)}!A1`, [[...LEDGER_COLUMNS]]);
+	const col = (index: number) => ({
+		sheetId,
+		startRowIndex: 1,
+		startColumnIndex: index,
+		endColumnIndex: index + 1,
+	});
+	const numberFormat = (index: number, type: string, pattern: string) => ({
+		repeatCell: {
+			range: col(index),
+			cell: { userEnteredFormat: { numberFormat: { type, pattern } } },
+			fields: "userEnteredFormat.numberFormat",
+		},
+	});
+	await api.batchUpdate(id, [
+		{
+			updateSheetProperties: {
+				properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+				fields: "gridProperties.frozenRowCount",
+			},
+		},
+		{
+			repeatCell: {
+				range: {
+					sheetId,
+					startRowIndex: 0,
+					endRowIndex: 1,
+					startColumnIndex: 0,
+					endColumnIndex: LEDGER_COLUMNS.length,
+				},
+				cell: { userEnteredFormat: { textFormat: { bold: true } } },
+				fields: "userEnteredFormat.textFormat.bold",
+			},
+		},
+		numberFormat(0, "DATE", "yyyy-mm-dd"),
+		numberFormat(5, "NUMBER", "#,##0"),
+		numberFormat(7, "DATE_TIME", "yyyy-mm-dd hh:mm"),
+		{
+			// 분류 열: 분류표 탭 목록에서 고르는 드롭다운. strict=false라 목록에 없는 값은 경고만
+			setDataValidation: {
+				range: col(4),
+				rule: {
+					condition: {
+						type: "ONE_OF_RANGE",
+						values: [{ userEnteredValue: `=${quote(categoryTab)}!A2:A` }],
+					},
+					strict: false,
+					showCustomUi: true,
+				},
+			},
+		},
+	]);
+}
+
+const headerMatches = (row: string[] | undefined) =>
+	LEDGER_COLUMNS.every((name, i) => (row?.[i] ?? "").trim() === name);
+
+/**
+ * 가계부에 필요한 탭을 준비합니다. 기존 탭은 수정·삭제하지 않습니다.
+ * - `분류표` 탭이 없으면 기본 분류로 만듭니다.
+ * - `지출내역` 탭이 없으면 만들고, 비어 있으면 헤더를 씁니다.
+ * - `지출내역` 탭에 다른 내용이 있으면 `같이장부` 탭을 따로 만들어 씁니다.
+ */
+export async function ensureTemplate(
+	api: SheetsApi,
+	id: string,
+	categories: readonly string[] = DEFAULT_CATEGORIES,
+): Promise<TemplateResult> {
+	const tabs = new Map((await api.listSheets(id)).map((s) => [s.title, s.sheetId]));
+	const result: TemplateResult = { ledgerTab: LEDGER_TAB, createdTabs: [] };
+
+	if (!tabs.has(CATEGORY_TAB)) {
+		const sheetId = await addSheet(api, id, CATEGORY_TAB, 100, 1);
+		await api.updateValues(id, `${quote(CATEGORY_TAB)}!A1`, [
+			[CATEGORY_HEADER],
+			...categories.map((c) => [c]),
+		]);
+		await api.batchUpdate(id, [
+			{
+				updateSheetProperties: {
+					properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+					fields: "gridProperties.frozenRowCount",
+				},
+			},
+		]);
+		result.createdTabs.push(CATEGORY_TAB);
+	}
+
+	for (const title of [LEDGER_TAB, ALT_LEDGER_TAB]) {
+		const sheetId = tabs.get(title);
+		if (sheetId === undefined) {
+			const created = await addSheet(api, id, title, 1000, LEDGER_COLUMNS.length);
+			await setupLedger(api, id, title, created, CATEGORY_TAB);
+			result.createdTabs.push(title);
+			result.ledgerTab = title;
+			return result;
+		}
+		const top = await api.getValues(id, `${quote(title)}!A1:Z5`);
+		if (headerMatches(top[0])) {
+			result.ledgerTab = title;
+			return result;
+		}
+		if (!top.some((row) => row.some((cell) => String(cell).trim()))) {
+			await setupLedger(api, id, title, sheetId, CATEGORY_TAB); // 이름만 있는 빈 탭이면 그 탭에 양식을 씁니다
+			result.ledgerTab = title;
+			return result;
+		}
+	}
+	throw new SheetTemplateConflict(
+		`'${LEDGER_TAB}'과 '${ALT_LEDGER_TAB}' 탭에 이미 다른 내용이 있어서 기록할 곳을 정할 수 없어요. 두 탭 중 하나의 이름을 바꿔 주세요`,
+	);
+}
+
+// ── 읽기·쓰기 ────────────────────────────────────────────────────
+/** 사용자 입력 글자가 수식으로 실행되지 않게 앞에 '를 붙입니다. */
+export function safeText(value: string | number): string | number {
+	return typeof value === "string" && /^[=+\-@]/.test(value) ? `'${value}` : value;
+}
+
+export function parseDateCell(text: string): string | null {
+	const digits = (text ?? "").match(/\d+/g) ?? [];
+	if (digits.length >= 3 && digits[0]?.length === 4) {
+		const [y, m, d] = digits.slice(0, 3).map(Number);
+		const date = new Date(Date.UTC(y, m - 1, d));
+		if (date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d) {
+			return date.toISOString().slice(0, 10);
+		}
+	}
+	return null;
+}
+
+export function parseAmountCell(text: string): number | null {
+	const cleaned = (text ?? "").replace(/[^\d-]/g, "");
+	if (!cleaned || cleaned === "-" || !/^-?\d+$/.test(cleaned)) return null;
+	return Number(cleaned);
+}
+
+export class LedgerSheet {
+	constructor(
+		private readonly api: SheetsApi,
+		readonly spreadsheetId: string,
+		readonly ledgerTab: string = LEDGER_TAB,
+	) {}
+
+	/** `분류표` 탭의 분류 목록 (비어 있거나 없으면 기본 분류표, FR-09). */
+	async categories(): Promise<string[]> {
+		let values: string[][];
+		try {
+			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!A:A`);
+		} catch (error) {
+			if (error instanceof SheetError) return [...DEFAULT_CATEGORIES];
+			throw error;
+		}
+		let cells = values.map((row) => row[0] ?? "");
+		if (cells[0]?.trim() === CATEGORY_HEADER) cells = cells.slice(1);
+		return resolveCategories(cells);
+	}
+
+	/** 한 줄을 추가하고 추가된 줄 번호를 돌려줍니다 (FR-14). */
+	async append(row: LedgerRow): Promise<number> {
+		const values = ledgerRowValues(row).map(safeText);
+		const updated = await this.api.appendValues(
+			this.spreadsheetId,
+			`${quote(this.ledgerTab)}!A:I`,
+			[values],
+		);
+		const m = /!A(\d+)/.exec(updated);
+		return m ? Number(m[1]) : -1;
+	}
+
+	/** 기록 탭의 모든 줄. 날짜·금액을 읽을 수 없는 줄(부부가 직접 쓴 메모 등)은 건너뜁니다. */
+	async records(): Promise<LedgerRecord[]> {
+		const rows = await this.api.getValues(this.spreadsheetId, `${quote(this.ledgerTab)}!A:I`);
+		const records: LedgerRecord[] = [];
+		rows.slice(1).forEach((raw, i) => {
+			const row = [...raw, ...Array(LEDGER_COLUMNS.length).fill("")]
+				.slice(0, LEDGER_COLUMNS.length)
+				.map(String);
+			const date = parseDateCell(row[0]);
+			const amount = parseAmountCell(row[5]);
+			if (date == null || amount == null) return;
+			records.push({
+				rowNumber: i + 2,
+				date,
+				payer: row[1],
+				paymentMethod: row[2],
+				merchantItems: row[3],
+				category: row[4],
+				amount,
+				evidence: row[6],
+				enteredAt: row[7],
+				enteredBy: row[8],
+			});
+		});
+		return records;
+	}
+
+	/** 그날의 총지출과 결제자별 합계 (FR-15). 취소(음수)도 반영됩니다. */
+	async dailyTotal(day: string): Promise<DailyTotal> {
+		const todays = (await this.records()).filter((r) => r.date === day);
+		const byPayer: Record<string, number> = {};
+		for (const r of todays) byPayer[r.payer] = (byPayer[r.payer] ?? 0) + r.amount;
+		return {
+			day,
+			total: todays.reduce((sum, r) => sum + r.amount, 0),
+			byPayer,
+			count: todays.length,
+		};
+	}
+
+	/** 같은 날짜·같은 금액의 기존 기록 (EX-06). 중복인지는 사용자가 정합니다. */
+	async similar(day: string, amount: number): Promise<LedgerRecord[]> {
+		return (await this.records()).filter((r) => r.date === day && r.amount === amount);
+	}
+
+	/**
+	 * 기록 한 줄을 지웁니다 (EX-05 원래 내역 삭제).
+	 * 읽은 뒤 부부가 시트를 고쳐 줄 번호가 밀렸을 수 있으므로, 지우기 직전에 같은 내용인지 확인합니다.
+	 */
+	async delete(record: LedgerRecord): Promise<void> {
+		const current = (await this.records()).find((r) => r.rowNumber === record.rowNumber);
+		if (!current || JSON.stringify(current) !== JSON.stringify(record)) {
+			throw new SheetError("시트 내용이 바뀌어서 지우지 않았어요. 시트에서 직접 확인해 주세요");
+		}
+		const sheet = (await this.api.listSheets(this.spreadsheetId)).find(
+			(s) => s.title === this.ledgerTab,
+		);
+		if (!sheet)
+			throw new SheetError(`시트에 '${this.ledgerTab}' 탭이 없어요. /sheet 로 다시 연결해 주세요`);
+		await this.api.batchUpdate(this.spreadsheetId, [
+			{
+				deleteDimension: {
+					range: {
+						sheetId: sheet.sheetId,
+						dimension: "ROWS",
+						startIndex: record.rowNumber - 1,
+						endIndex: record.rowNumber,
+					},
+				},
+			},
+		]);
+	}
+}
