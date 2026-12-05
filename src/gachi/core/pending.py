@@ -8,6 +8,7 @@ import secrets
 from dataclasses import dataclass, field
 
 from gachi.core.models import ExpenseDraft
+from gachi.core.sheets import LedgerRecord
 
 
 @dataclass
@@ -16,12 +17,20 @@ class PendingDraft:
     chat_key: str
     payer: str
     draft: ExpenseDraft
+    categories: list[str] = field(default_factory=list)  # 분류 버튼 번호 → 이름
+    duplicate_checked: bool = False  # EX-06 질문에 "다른 결제예요"라고 답함
+    cancel_target: LedgerRecord | None = None  # EX-05 지울 수 있는 원래 결제 기록
 
 
 @dataclass
 class ChatState:
     awaiting_sheet_url: bool = False
-    awaiting_correction: str | None = None  # 수정 내용을 기다리는 초안 ID
+    awaiting_correction: str | None = None  # 자유 수정 내용을 기다리는 초안 ID
+    awaiting_field: tuple[str, str] | None = None  # (초안 ID, "amount"|"date"|"category") 답을 기다림
+
+    def clear_waiting(self) -> None:
+        self.awaiting_correction = None
+        self.awaiting_field = None
 
 
 @dataclass
@@ -29,11 +38,11 @@ class PendingStore:
     drafts: dict[str, PendingDraft] = field(default_factory=dict)
     states: dict[str, ChatState] = field(default_factory=dict)
 
-    def add(self, chat_key: str, payer: str, draft: ExpenseDraft) -> PendingDraft:
+    def add(self, chat_key: str, payer: str, draft: ExpenseDraft, categories: list[str]) -> PendingDraft:
         draft_id = secrets.token_hex(3)
         while draft_id in self.drafts:
             draft_id = secrets.token_hex(3)
-        pending = PendingDraft(draft_id, chat_key, payer, draft)
+        pending = PendingDraft(draft_id, chat_key, payer, draft, list(categories))
         self.drafts[draft_id] = pending
         return pending
 
@@ -48,6 +57,8 @@ class PendingStore:
             state = self.state(chat_key)
             if state.awaiting_correction == draft_id:
                 state.awaiting_correction = None
+            if state.awaiting_field and state.awaiting_field[0] == draft_id:
+                state.awaiting_field = None
         return pending
 
     def state(self, chat_key: str) -> ChatState:

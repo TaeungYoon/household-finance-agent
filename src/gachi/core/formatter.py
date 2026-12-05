@@ -2,28 +2,27 @@
 
 from datetime import date
 
+from gachi.core.answers import amount_matches_evidence
 from gachi.core.categories import DEFAULT_CATEGORIES, UNKNOWN_CATEGORY
 from gachi.core.models import LEDGER_COLUMNS, ExpenseDraft
-from gachi.core.sheets import DailyTotal
+from gachi.core.sheets import DailyTotal, LedgerRecord
 
 UNKNOWN_MARK = "❓"
-
-FIELD_LABELS = {"date": "날짜", "amount": "금액", "category": "분류", "merchant": "가맹점", "time": "시각"}
 
 
 def won(amount: int) -> str:
     return f"{amount:,}원"
 
 
-def _day(d: date | None, today: date) -> str:
+def short_day(d: date | None, today: date) -> str:
     if d is None:
         return UNKNOWN_MARK
     return f"{d.month}/{d.day}" if d.year == today.year else d.isoformat()
 
 
-def confirm_card(draft: ExpenseDraft, payer: str, today: date) -> str:
-    """기록 전 확인 카드 (FR-10, FR-12). 모르는 값은 ❓로 보여 줍니다."""
-    when = _day(draft.date, today) + (f" {draft.time.strftime('%H:%M')}" if draft.time else "")
+def summary(draft: ExpenseDraft, payer: str, today: date) -> str:
+    """초안 요약 2~3줄. 모르는 값은 ❓로 보여 줍니다 (FR-10)."""
+    when = short_day(draft.date, today) + (f" {draft.time.strftime('%H:%M')}" if draft.time else "")
     pay_icon = {"card": "💳", "cash": "💵"}.get(draft.payment_method, "💰")
     amount = won(draft.amount) if draft.amount is not None else UNKNOWN_MARK
     if draft.transaction_type == "cancel" and draft.amount is not None:
@@ -32,7 +31,6 @@ def confirm_card(draft: ExpenseDraft, payer: str, today: date) -> str:
     place = draft.merchant_items_label() or UNKNOWN_MARK
 
     lines = [
-        "이렇게 기록할까요?",
         f"📅 {when}  👤 {payer}  {pay_icon} {draft.payment_label()}",
         f"🏪 {place}  🏷 {category}  💰 {amount}",
     ]
@@ -42,9 +40,51 @@ def confirm_card(draft: ExpenseDraft, payer: str, today: date) -> str:
     return "\n".join(lines)
 
 
-def missing_notice(missing: list[str]) -> str:
-    names = ", ".join(FIELD_LABELS.get(f, f) for f in missing)
-    return f"\n\n{UNKNOWN_MARK} {names}을(를) 잘 모르겠어요. [✏️ 수정]을 눌러 알려 주세요."
+def confirm_card(draft: ExpenseDraft, payer: str, today: date) -> str:
+    """기록 전 확인 카드 (FR-12) + 날짜 확인(EX-04)·금액 확인(EX-11) 안내."""
+    text = "이렇게 기록할까요?\n" + summary(draft, payer, today)
+    if draft.date is not None and draft.date != today:
+        text += f"\n📌 오늘이 아닌 {short_day(draft.date, today)} 지출이에요."
+    if not amount_matches_evidence(draft.amount, draft.evidence.get("amount")):
+        text += "\n⚠️ 금액이 근거 문구의 숫자와 달라요. 금액을 한 번 더 확인해 주세요."
+    return text
+
+
+def ask_field(field: str, draft: ExpenseDraft, payer: str, today: date) -> str:
+    """빠진 값 하나만 묻습니다 (EX-02, EX-03)."""
+    question = {
+        "amount": "금액을 못 읽었어요. 얼마였나요? (예: 12,000)",
+        "date": "날짜를 못 읽었어요. 언제 쓴 돈인가요? (예: 오늘, 어제, 11/29)",
+        "category": "품목(분류)을 잘 모르겠어요. 무엇을 구매하셨나요?\n아래에서 고르거나 직접 입력해 주세요. (예: 아이 실내화)",
+    }[field]
+    return summary(draft, payer, today) + "\n\n" + question
+
+
+def retry_field(field: str) -> str:
+    return {
+        "amount": "금액을 알아듣지 못했어요. 숫자로 알려 주세요. (예: 12,000)",
+        "date": "날짜를 알아듣지 못했어요. 오늘·어제 또는 11/29처럼 알려 주세요. (미래 날짜는 안 돼요)",
+        "category": "어떤 분류인지 모르겠어요. 아래 버튼에서 골라 주세요.",
+    }[field]
+
+
+def duplicate_question(records: list[LedgerRecord], today: date) -> str:
+    """같은 날짜·같은 금액 기록이 있을 때 (EX-06). 판단은 사용자가 합니다."""
+    lines = ["⚠️ 이미 기록된 이 내역과 같은 결제인가요?"]
+    for r in records[:3]:
+        at = r.entered_at[-5:] if len(r.entered_at) >= 5 else r.entered_at
+        lines.append(f"• {short_day(r.date, today)} {r.merchant_items} {won(r.amount)} · {r.entered_by} 기록({at})")
+    return "\n".join(lines)
+
+
+def cancel_question(draft: ExpenseDraft, payer: str, today: date, target: LedgerRecord | None) -> str:
+    """승인취소·환불 문자 (EX-05)."""
+    text = "결제 취소 문자예요.\n" + summary(draft, payer, today)
+    if target:
+        text += f"\n\n원래 결제 기록: {short_day(target.date, today)} {target.merchant_items} {won(target.amount)} ({target.row_number}번째 줄)\n어떻게 할까요?"
+    else:
+        text += "\n\n원래 결제 기록은 찾지 못했어요. 마이너스 금액으로 기록할까요?"
+    return text
 
 
 def daily_total_text(total: DailyTotal, payers: list[str]) -> str:
@@ -88,3 +128,5 @@ EXPIRED = "만료된 요청이에요. 다시 보내주세요."
 ASK_CORRECTION = "고칠 내용을 알려 주세요. 예: '분류는 육아야', '금액은 12,000원', '날짜는 11/29'"
 CANCELLED = "기록하지 않았어요."
 INVALID_IMAGE = "사진을 읽을 수 없어요. 다른 사진으로 다시 보내주세요."
+QUEUED = "⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요."
+READING_RECEIPT = "🧾 영수증 읽는 중이에요… (1~3분쯤 걸려요)"
