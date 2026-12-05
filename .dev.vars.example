@@ -1,0 +1,3 @@
+# PC 개발 서버(npx cf dev)용 비밀값 예시. 이 파일을 .dev.vars로 복사해서 쓰세요 (.dev.vars는 git 제외)
+# 개발 전용 경로(/dev/extract) 켜기. 배포본에는 넣지 않습니다.
+DEV_ROUTES=on
