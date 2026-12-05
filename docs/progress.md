@@ -31,7 +31,7 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 | 단계 | 내용 | 상태 | 메모 |
 |---|---|---|---|
 | C0 | 준비: 계정·`cf` 로그인, 안내서(`docs/setup-cloudflare.md`), 요구사항 v2.0 | ✅ 완료 | 결정: Workers AI 사용(NFR-05 개정), TypeScript로 옮긴 뒤 Python 삭제 |
-| C1 | TypeScript 뼈대 + 순수 로직 | ⬜ | |
+| C1 | TypeScript 뼈대 + 순수 로직 | ✅ 완료 | vitest 71개 통과(Workers 런타임), 타입 검사 통과. models·categories·cardParser·answers·formatter·dates |
 | C2 | Workers AI + extractor + 모델 비교 | ⬜ | |
 | C3 | 구글 시트 REST(JWT) | ⬜ | |
 | C4 | 대화 흐름 + Durable Object + D1 + `/report` | ⬜ | |
