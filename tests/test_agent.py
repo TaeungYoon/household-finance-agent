@@ -200,23 +200,30 @@ def test_cancel_transaction_is_recorded_as_negative(linked):
     assert "-32,000원 (결제 취소)" in card.text
 
 
-# ── 모르는 값: 기록 버튼 없이 수정 요청 (FR-12, FR-13, EX-03) ─────────────
-def test_unknown_category_has_no_record_button_until_corrected(linked):
+# ── 모르는 값: 기록 버튼 없이 먼저 물어봄 (FR-12, FR-13, EX-03) ─────────────
+def test_unknown_category_asks_with_buttons_before_record(linked):
     card = linked.say(sample("card_coupang.txt"))  # 쿠팡 → 분류 모름
-    assert "❓" in card.text and "분류" in card.text
-    assert [c.label for c in card.choices] == ["✏️ 수정", "❌ 취소"]
+    assert "품목(분류)을 잘 모르겠어요" in card.text
+    labels = [c.label for c in card.choices]
+    assert "✅ 기록" not in labels and labels[-1] == "❌ 취소"
+    confirm = linked.press(card, "육아")
+    assert [c.label for c in confirm.choices] == ["✅ 기록", "✏️ 수정", "❌ 취소"]
+    linked.press(confirm, "✅")
+    assert linked.ledger_rows()[0][4] == "육아"
 
-    ask = linked.press(card, "✏️")
-    assert "고칠 내용" in ask.text
-    revised = linked.say("아이 기저귀라서 육아야")
-    assert "육아" in revised.text
-    assert [c.label for c in revised.choices] == ["✅ 기록", "✏️ 수정", "❌ 취소"]
+
+def test_edit_button_takes_free_text_correction(linked):
+    confirm = linked.say(sample("card_mcdonalds.txt"))
+    assert "고칠 내용" in linked.press(confirm, "✏️").text
+    revised = linked.say("분류는 육아야")
+    assert "🏷 육아" in revised.text
     linked.press(revised, "✅")
     assert linked.ledger_rows()[0][4] == "육아"
 
 
 def test_new_card_message_while_waiting_for_correction_is_a_new_expense(linked):
-    linked.press(linked.say(sample("card_coupang.txt")), "✏️")
+    linked.press(linked.say(sample("card_mcdonalds.txt")), "✏️")
+    linked.say(sample("card_coupang.txt"))  # 분류를 묻는 중
     reply = linked.say(sample("card_mcdonalds.txt"))
     assert "맥도날드" in reply.text and "이렇게 기록할까요" in reply.text
 
