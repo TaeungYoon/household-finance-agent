@@ -95,6 +95,8 @@ class Agent:
 
     def progress_text(self, msg: IncomingMessage) -> str | None:
         """처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). 어댑터가 handle() 전에 부릅니다."""
+        if self.settings.payer_name(msg.user_key) is None:
+            return None  # 허용되지 않은 사용자에게는 아무것도 보내지 않음 (FR-17)
         state = self.pending.state(msg.chat_key)
         if not self.store.get(msg.chat_key) or state.awaiting_sheet_url or msg.action or msg.command:
             return None
