@@ -17,3 +17,11 @@ __pycache__/
 
 # 실제 영수증 사진 (개인정보, 2-1단계 정확도 확인용)
 samples/real/
+
+# TypeScript / Cloudflare Workers
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
+!.dev.vars.example

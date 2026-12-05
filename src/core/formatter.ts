@@ -1,0 +1,143 @@
+/** 사용자에게 보여 줄 한국어 문구 (요구사항 NFR-09: 짧고 친근한 존댓말). */
+import { amountMatchesEvidence } from "./answers.ts";
+import { DEFAULT_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
+import type { DailyTotal, LedgerRecord } from "./ledger.ts";
+import { type ExpenseDraft, LEDGER_COLUMNS, merchantItemsLabel, paymentLabel } from "./models.ts";
+
+export const UNKNOWN_MARK = "❓";
+
+export const won = (amount: number) => `${amount.toLocaleString("en-US")}원`;
+const comma = (amount: number) => amount.toLocaleString("en-US");
+
+export function shortDay(date: string | null, today: string): string {
+	if (date == null) return UNKNOWN_MARK;
+	const [y, m, d] = date.split("-").map(Number);
+	return y === Number(today.slice(0, 4)) ? `${m}/${d}` : date;
+}
+
+/** 초안 요약 2~3줄. 모르는 값은 ❓ (FR-10). */
+export function summary(draft: ExpenseDraft, payer: string, today: string): string {
+	const when = shortDay(draft.date, today) + (draft.time ? ` ${draft.time}` : "");
+	const payIcon = { card: "💳", cash: "💵", unknown: "💰" }[draft.payment_method];
+	let amount = draft.amount != null ? won(draft.amount) : UNKNOWN_MARK;
+	if (draft.transaction_type === "cancel" && draft.amount != null)
+		amount = `-${amount} (결제 취소)`;
+	const category = draft.category === UNKNOWN_CATEGORY ? UNKNOWN_MARK : draft.category;
+	const place = merchantItemsLabel(draft) || UNKNOWN_MARK;
+
+	const lines = [
+		`📅 ${when}  👤 ${payer}  ${payIcon} ${paymentLabel(draft)}`,
+		`🏪 ${place}  🏷 ${category}  💰 ${amount}`,
+	];
+	const evidence = [...new Set(Object.values(draft.evidence))].map((p) => `"${p}"`).join(" · ");
+	if (evidence) lines.push(`근거: ${evidence}`);
+	return lines.join("\n");
+}
+
+/** 기록 전 확인 카드 (FR-12) + 날짜 확인(EX-04)·금액 확인(EX-11) 안내. */
+export function confirmCard(draft: ExpenseDraft, payer: string, today: string): string {
+	let text = "이렇게 기록할까요?\n" + summary(draft, payer, today);
+	if (draft.date != null && draft.date !== today)
+		text += `\n📌 오늘이 아닌 ${shortDay(draft.date, today)} 지출이에요.`;
+	if (!amountMatchesEvidence(draft.amount, draft.evidence.amount)) {
+		text += "\n⚠️ 금액이 근거 문구의 숫자와 달라요. 금액을 한 번 더 확인해 주세요.";
+	}
+	return text;
+}
+
+export type AskField = "amount" | "date" | "category";
+
+const QUESTIONS: Record<AskField, string> = {
+	amount: "금액을 못 읽었어요. 얼마였나요? (예: 12,000)",
+	date: "날짜를 못 읽었어요. 언제 쓴 돈인가요? (예: 오늘, 어제, 11/29)",
+	category:
+		"품목(분류)을 잘 모르겠어요. 무엇을 구매하셨나요?\n아래에서 고르거나 직접 입력해 주세요. (예: 아이 실내화)",
+};
+
+/** 빠진 값 하나만 묻습니다 (EX-02, EX-03). */
+export function askField(
+	field: AskField,
+	draft: ExpenseDraft,
+	payer: string,
+	today: string,
+): string {
+	return summary(draft, payer, today) + "\n\n" + QUESTIONS[field];
+}
+
+export function retryField(field: AskField): string {
+	return {
+		amount: "금액을 알아듣지 못했어요. 숫자로 알려 주세요. (예: 12,000)",
+		date: "날짜를 알아듣지 못했어요. 오늘·어제 또는 11/29처럼 알려 주세요. (미래 날짜는 안 돼요)",
+		category: "어떤 분류인지 모르겠어요. 아래 버튼에서 골라 주세요.",
+	}[field];
+}
+
+/** 같은 날짜·같은 금액 기록이 있을 때 (EX-06). 판단은 사용자가 합니다. */
+export function duplicateQuestion(records: LedgerRecord[], today: string): string {
+	const lines = ["⚠️ 이미 기록된 이 내역과 같은 결제인가요?"];
+	for (const r of records.slice(0, 3)) {
+		const at = r.enteredAt.length >= 5 ? r.enteredAt.slice(-5) : r.enteredAt;
+		lines.push(
+			`• ${shortDay(r.date, today)} ${r.merchantItems} ${won(r.amount)} · ${r.enteredBy} 기록(${at})`,
+		);
+	}
+	return lines.join("\n");
+}
+
+/** 승인취소·환불 문자 (EX-05). */
+export function cancelQuestion(
+	draft: ExpenseDraft,
+	payer: string,
+	today: string,
+	target: LedgerRecord | null,
+): string {
+	let text = "결제 취소 문자예요.\n" + summary(draft, payer, today);
+	if (target) {
+		text += `\n\n원래 결제 기록: ${shortDay(target.date, today)} ${target.merchantItems} ${won(target.amount)} (${target.rowNumber}번째 줄)\n어떻게 할까요?`;
+	} else {
+		text += "\n\n원래 결제 기록은 찾지 못했어요. 마이너스 금액으로 기록할까요?";
+	}
+	return text;
+}
+
+/** 오늘 총지출 (FR-15). 등록된 결제자는 0원이어도 보여 줍니다. */
+export function dailyTotalText(total: DailyTotal, payers: string[]): string {
+	const names = [...new Set([...payers, ...Object.keys(total.byPayer)])];
+	const detail = names.map((n) => `${n} ${comma(total.byPayer[n] ?? 0)}`).join(" / ");
+	return `오늘 총지출: ${won(total.total)} (${detail})`;
+}
+
+// ── 온보딩 (FR-01~03) ──────────────────────────────────────────────
+export const WELCOME = "안녕하세요, 같이장부예요 👋\n지금 쓰고 있는 구글 시트 가계부가 있나요?";
+
+export function templatePreview(): string {
+	return (
+		"이런 가계부를 만들어 드릴게요.\n" +
+		`• 지출내역 탭: ${LEDGER_COLUMNS.slice(0, 7).join(" | ")}\n` +
+		`• 분류표 탭: ${DEFAULT_CATEGORIES.join(", ")} (직접 수정 가능)`
+	);
+}
+
+export function shareSteps(serviceEmail: string, newSheet: boolean): string {
+	const first = newSheet
+		? "1) sheets.new 에서 빈 시트를 만들어 주세요\n"
+		: "1) 가계부 시트를 열어 주세요\n";
+	return `${first}2) [공유] → ${serviceEmail} 을(를) '편집자'로 추가해 주세요\n3) 시트 주소를 여기에 붙여 넣어 주세요`;
+}
+
+export function linkedText(ledgerTab: string): string {
+	let text = "✅ 가계부 준비 완료! 이제 결제 문자나 영수증 사진을 보내주세요.";
+	if (ledgerTab !== "지출내역")
+		text += `\n(기존 '지출내역' 탭은 그대로 두고 '${ledgerTab}' 탭에 기록할게요)`;
+	return text;
+}
+
+export const NOT_EXPENSE = "지출 내역이 아닌 것 같아요. 결제 문자나 영수증 사진을 보내주세요 🙂";
+export const LLM_FAILED = "지금 처리하지 못했어요. 잠시 후 다시 보내주세요.";
+export const EXPIRED = "만료된 요청이에요. 다시 보내주세요.";
+export const ASK_CORRECTION =
+	"고칠 내용을 알려 주세요. 예: '분류는 육아야', '금액은 12,000원', '날짜는 11/29'";
+export const CANCELLED = "기록하지 않았어요.";
+export const INVALID_IMAGE = "사진을 읽을 수 없어요. 다른 사진으로 다시 보내주세요.";
+export const QUEUED = "⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.";
+export const READING_RECEIPT = "🧾 영수증 읽는 중이에요… (1~3분쯤 걸려요)";
