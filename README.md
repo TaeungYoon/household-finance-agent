@@ -21,6 +21,8 @@ pip install -e ".[dev]"
 | 명령 | 하는 일 |
 |---|---|
 | `pytest` | 자동 테스트 실행 |
+| `python -m gachi.channels.cli` | 터미널에서 봇과 대화해 보기 (`/as 별이`, `/photo 파일`, 번호로 선택) |
+| `python -m gachi.tools.check_sheet <시트 주소>` | 실제 구글 시트 연결 점검 |
 | `python -m gachi.config` | `.env` 설정 점검 (비밀 값은 표시하지 않음) |
 | `python -m gachi.core.extractor <파일> --today 2025-11-30` | 결제 문자(.txt)·영수증 사진 하나를 추출해 보기 |
 | `python -m gachi.tools.check_extraction [--provider ollama --model gemma3:4b]` | 샘플 전체를 정답과 비교 (정확도·처리 시간) |
@@ -40,4 +42,4 @@ samples/              결제 문자·가상 영수증 샘플, expected/(정답)
 tests/                자동 테스트
 docs/                 요구사항, 준비 안내서, 진행 현황
 ```
-단계가 진행되면서 `core/llm/ollama.py`(로컬 모델), `core/sheets.py`(구글 시트), `channels/`(텔레그램·CLI) 등이 추가됩니다.
+4단계에서 `core/agent.py`(대화 흐름), `core/types.py`(창구 공통 형식), `core/store.py`(채팅방↔시트 연결), `channels/cli.py`(터미널 창구)가 추가되었습니다. 6단계에서 `channels/telegram.py`가 추가됩니다.
