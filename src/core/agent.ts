@@ -27,6 +27,7 @@ import {
 	parseDraft,
 	updateDraft,
 } from "./models.ts";
+import { OUTPUT_CONFIG_TAB, OutputSheet } from "./output.ts";
 import { ensureTemplate, LedgerSheet, parseSheetId } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
@@ -112,6 +113,7 @@ export class Agent {
 		if (msg.command === "start") return [this.welcome(data)];
 		if (msg.command === "sheet") return [this.sheetInfo(data)];
 		if (msg.command === "report") return [await this.report()];
+		if (msg.command === "sync") return [await this.syncCommand(data)];
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 
 		if (data.awaitingSheetUrl) return [await this.linkSheet(msg, payer, data)];
@@ -179,6 +181,41 @@ export class Agent {
 		}
 		data.awaitingSheetUrl = false;
 		return { text: fmt.linkedText(data.link.ledgerTab) };
+	}
+
+	/** 출력 탭(예: 일일 가계부)을 지출내역 기준으로 다시 씀 (D1). 실패해도 기록은 그대로라 안내 문구만 돌려줌 */
+	private async syncOutput(data: ChatData): Promise<string> {
+		if (!data.link) return "";
+		try {
+			await new OutputSheet(this.deps.sheetsApi, data.link.sheetId, this.sheet(data)).sync();
+			return "";
+		} catch (error) {
+			if (!(error instanceof SheetError)) console.log(`출력 반영 실패: ${String(error)}`);
+			const why = error instanceof SheetError ? error.message : "알 수 없는 오류";
+			return `\n⚠️ 일일 가계부 반영은 실패했어요 (${why}). 지출내역에는 기록됐어요. /sync 로 다시 해 주세요`;
+		}
+	}
+
+	private async syncCommand(data: ChatData): Promise<Reply> {
+		if (!data.link) return this.welcome(data);
+		try {
+			const result = await new OutputSheet(
+				this.deps.sheetsApi,
+				data.link.sheetId,
+				this.sheet(data),
+			).sync();
+			if (!result)
+				return {
+					text: `'${OUTPUT_CONFIG_TAB}' 탭이 없어서 지출내역에만 기록하고 있어요. 출력 가계부를 쓰려면 '${OUTPUT_CONFIG_TAB}' 탭을 만들어 주세요`,
+				};
+			const cleared = result.cleared ? ` (지워진 기록 ${result.cleared}줄 정리)` : "";
+			return {
+				text: `'${result.tab}' 탭에 지출내역 ${result.written}건을 다시 반영했어요 ✅${cleared}`,
+			};
+		} catch (error) {
+			if (error instanceof SheetError) return { text: `⚠️ ${error.message}` };
+			throw error;
+		}
 	}
 
 	private async report(): Promise<Reply> {
@@ -511,9 +548,10 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
+		const outputNote = await this.syncOutput(data);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
-		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}` };
+		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}` };
 	}
 
 	private async deleteOriginal(
@@ -534,10 +572,12 @@ export class Agent {
 			throw error;
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "deleted_original");
+		const outputNote = await this.syncOutput(data);
 		return {
 			text:
 				`원래 내역(${fmt.shortDay(target.date, today)} ${target.merchantItems} ${fmt.won(target.amount)})을 지웠어요 🗑\n` +
-				fmt.dailyTotalText(total, this.payers),
+				fmt.dailyTotalText(total, this.payers) +
+				outputNote,
 		};
 	}
 

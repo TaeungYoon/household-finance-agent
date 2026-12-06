@@ -188,7 +188,9 @@ export function safeText(value: string | number): string | number {
 
 /** 구글 시트 날짜 일련번호(1899-12-30부터 센 날수, 예: 46362 = 2026-12-06) → 날짜 */
 function serialToDate(serial: number): string {
-	return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000).toISOString().slice(0, 10);
+	return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000)
+		.toISOString()
+		.slice(0, 10);
 }
 
 export function parseDateCell(text: string): string | null {
@@ -233,6 +235,22 @@ export class LedgerSheet {
 		let cells = values.map((row) => row[0] ?? "");
 		if (cells[0]?.trim() === CATEGORY_HEADER) cells = cells.slice(1);
 		return resolveCategories(cells);
+	}
+
+	/** `분류표` B열(가계부 분류) 대응표: 같이장부 분류 → 출력 가계부 분류 (D1). 없으면 빈 표 */
+	async categoryMap(): Promise<Record<string, string>> {
+		let values: string[][];
+		try {
+			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!A:B`);
+		} catch (error) {
+			if (error instanceof SheetError) return {};
+			throw error;
+		}
+		const map: Record<string, string> = {};
+		for (const [a = "", b = ""] of values.slice(1)) {
+			if (a.trim() && b.trim()) map[a.trim()] = b.trim();
+		}
+		return map;
 	}
 
 	/** 한 줄을 추가하고 추가된 줄 번호를 돌려줍니다 (FR-14). */

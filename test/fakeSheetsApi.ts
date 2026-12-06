@@ -100,9 +100,51 @@ export class FakeSheetsApi implements SheetsApi {
 		return `'${t.title}'!A${n}:I${n}`;
 	}
 
+	valueWrites = 0;
+
+	async batchUpdateValues(id: string, data: { range: string; values: (string | number)[][] }[]) {
+		this.check();
+		this.valueWrites++;
+		for (const d of data) await this.updateValues(id, d.range, d.values);
+	}
+
 	async batchUpdate(_id: string, requests: Record<string, unknown>[]) {
 		for (const req of requests) {
 			this.requests.push(req);
+			if ("sortRange" in req) {
+				// 실제 시트처럼: 범위 안의 줄을 정렬 열 기준 오름차순, 빈 칸은 맨 아래
+				const { range, sortSpecs } = req.sortRange as {
+					range: {
+						sheetId: number;
+						startRowIndex: number;
+						endRowIndex: number;
+						startColumnIndex: number;
+						endColumnIndex: number;
+					};
+					sortSpecs: { dimensionIndex: number }[];
+				};
+				const t = this.tabs.find((x) => x.sheetId === range.sheetId)!;
+				const {
+					startRowIndex: r0,
+					endRowIndex: r1,
+					startColumnIndex: c0,
+					endColumnIndex: c1,
+				} = range;
+				const key = sortSpecs[0].dimensionIndex;
+				const rows = [];
+				for (let r = r0; r < r1; r++) {
+					const row = (t.grid[r] ??= []);
+					while (row.length < c1) row.push("");
+					rows.push(row.slice(c0, c1));
+				}
+				rows.sort((a, b) => {
+					const x = a[key - c0] ?? "";
+					const y = b[key - c0] ?? "";
+					if (!x || !y) return x ? -1 : y ? 1 : 0;
+					return x.localeCompare(y);
+				});
+				rows.forEach((cells, i) => t.grid[r0 + i].splice(c0, c1 - c0, ...cells));
+			}
 			if ("addSheet" in req) {
 				const title = (req.addSheet as { properties: { title: string } }).properties.title;
 				if (this.tabs.some((t) => t.title === title)) throw new Error(`이미 있는 탭: ${title}`);

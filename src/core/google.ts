@@ -31,6 +31,11 @@ export interface SheetsApi {
 		values: (string | number)[][],
 	): Promise<string>;
 	batchUpdate(spreadsheetId: string, requests: Record<string, unknown>[]): Promise<void>;
+	/** 여러 범위에 값을 한 번에 씀 (USER_ENTERED) */
+	batchUpdateValues(
+		spreadsheetId: string,
+		data: { range: string; values: (string | number)[][] }[],
+	): Promise<void>;
 }
 
 const SCOPE = "https://www.googleapis.com/auth/spreadsheets";
@@ -175,5 +180,12 @@ export class GoogleSheetsApi implements SheetsApi {
 
 	async batchUpdate(id: string, requests: Record<string, unknown>[]) {
 		await this.call("POST", `${encodeURIComponent(id)}:batchUpdate`, { requests });
+	}
+
+	async batchUpdateValues(id: string, data: { range: string; values: (string | number)[][] }[]) {
+		await this.call("POST", `${encodeURIComponent(id)}/values:batchUpdate`, {
+			valueInputOption: "USER_ENTERED",
+			data,
+		});
 	}
 }

@@ -200,7 +200,12 @@ describe("날짜 일련번호 (서식 없는 줄)", () => {
 			],
 		});
 		const total = await new LedgerSheet(api, ID).dailyTotal("2026-12-06");
-		expect(total).toEqual({ day: "2026-12-06", total: 27870, byPayer: { 웅이: 11900, 별이: 15970 }, count: 2 });
+		expect(total).toEqual({
+			day: "2026-12-06",
+			total: 27870,
+			byPayer: { 웅이: 11900, 별이: 15970 },
+			count: 2,
+		});
 	});
 	it("기존 지출내역 탭을 다시 연결하면 날짜·금액 표시 형식을 다시 적용", async () => {
 		const api = new FakeSheetsApi({ [LEDGER_TAB]: [[...LEDGER_COLUMNS]] });
