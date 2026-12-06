@@ -25,6 +25,8 @@ export interface Channel {
 	edit(chatKey: string, ref: string, reply: Reply): Promise<boolean>;
 	/** 파일 참조 → 사진 바이트 (메모리로만, 디스크·저장소에 남기지 않음) */
 	loadImage(ref: string): Promise<LLMImage>;
+	/** '입력 중…' 표시 (선택) */
+	typing?(chatKey: string): Promise<void>;
 }
 
 export interface KeyValue {
@@ -96,6 +98,7 @@ export class ChatProcessor {
 			}, this.options.progressEveryMs ?? 30_000);
 		}
 		let replies: Reply[];
+		await this.channel.typing?.(item.chatKey);
 		try {
 			const { imageRef: _imageRef, progressRef: _progressRef, ...rest } = item;
 			const message: IncomingMessage = { ...rest };

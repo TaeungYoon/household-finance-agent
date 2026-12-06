@@ -6,27 +6,19 @@
  * - alarm(): 줄에 있는 입력을 순서대로 처리합니다 (FR-21). 알람은 시간 제한이 넉넉해 영수증 처리에도 충분합니다.
  * - 채팅방 상태와 줄은 이 객체의 저장소(SQLite)에 남아서 재배포·재시작 후에도 이어집니다 (NFR-07).
  *
- * 텔레그램으로 답장을 보내는 창구(Channel)는 C5단계에서 연결합니다.
  */
 import { DurableObject } from "cloudflare:workers";
 import { buildAgent } from "../app.ts";
 import type { Env } from "../env.ts";
+import { TelegramApi, TelegramChannel } from "../telegram.ts";
 import { type Channel, ChatProcessor, type QueuedMessage } from "./processor.ts";
 
-/** 창구 만들기. C5단계에서 텔레그램 창구로 바꿉니다. */
-export let createChannel = (_env: Env): Channel => ({
-	async send() {
-		throw new Error("텔레그램 창구가 아직 연결되지 않았어요 (C5단계)");
-	},
-	async edit() {
-		return false;
-	},
-	async loadImage() {
-		throw new Error("텔레그램 창구가 아직 연결되지 않았어요 (C5단계)");
-	},
-});
+/** 창구 만들기: 텔레그램 (테스트에서는 setChannelFactory로 바꿔 끼움) */
+let createChannel = (env: Env): Channel => {
+	if (!env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN 비밀값이 없어요");
+	return new TelegramChannel(new TelegramApi(env.TELEGRAM_BOT_TOKEN));
+};
 
-/** 테스트에서 창구를 바꿔 끼우기 위한 함수 */
 export function setChannelFactory(factory: (env: Env) => Channel): void {
 	createChannel = factory;
 }

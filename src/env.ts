@@ -11,5 +11,7 @@ export interface Env {
 	GOOGLE_SERVICE_ACCOUNT?: string;
 	USAGE_DB: D1Database;
 	CHAT_ROOM: DurableObjectNamespace;
+	TELEGRAM_BOT_TOKEN?: string;
+	TELEGRAM_WEBHOOK_SECRET?: string;
 	DEV_ROUTES?: string;
 }
