@@ -10,6 +10,7 @@ export const DEFAULT_CATEGORIES = [
 	"교통",
 	"의료",
 	"경조사",
+	"도서 및 음반",
 	"기타",
 ] as const;
 

@@ -2,12 +2,14 @@ import { bindings, defineConfig, exports } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // 같이장부 Worker 설정 (요구사항 v2.0 §9)
-// 단계별로 추가: C5 텔레그램 토큰(secret)
 export default defineConfig({
 	worker: {
 		name: "gachi",
 		compatibilityDate: "2026-11-23",
 		entrypoint,
+		// 실행 기록: 코드가 남기는 메시지(오류 종류, 등록되지 않은 사용자 ID)만 저장.
+		// 요청 자체 기록은 끔 (요청 헤더의 webhook 비밀 토큰이 남지 않게, NFR-04)
+		observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
 		// 채팅방 하나 = Durable Object 하나 (SQLite 저장소). 상태와 입력 줄을 저장 (C4)
 		exports: {
 			ChatRoom: exports.durableObject({ storage: "sqlite" }),
@@ -27,6 +29,9 @@ export default defineConfig({
 			// 사용 기록 (C4). 결제 내용 없이 결과·시간만
 			USAGE_DB: bindings.d1({ name: "gachi-usage" }),
 			CHAT_ROOM: bindings.durableObject({ worker: "gachi", exportName: "ChatRoom" }),
+			// 텔레그램 (C5): 봇 토큰, webhook 비밀 토큰. 둘 다 Worker 비밀값으로만 넣습니다
+			TELEGRAM_BOT_TOKEN: bindings.secret(),
+			TELEGRAM_WEBHOOK_SECRET: bindings.secret(),
 			// 개발 전용 경로(/dev/...). 값은 PC의 .dev.vars에만 있고(DEV_ROUTES=on), 배포본에는 넣지 않아 꺼져 있습니다.
 			DEV_ROUTES: bindings.secret(),
 		},
