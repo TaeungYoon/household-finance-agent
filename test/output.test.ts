@@ -219,6 +219,14 @@ describe("대화 흐름", () => {
 		expect(out.slice(2, 4)).toEqual(["지출", "남편"]);
 		expect(out[7]).toBe("10000");
 	});
+	it("기록 한 번에 지출내역은 두 번만 읽음 (중복 확인 + 기록 뒤)", async () => {
+		const h = await linkedWithOutput();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		h.api.reads = [];
+		await h.press(card, "✅");
+		expect(h.api.reads.filter((r) => r.startsWith(`'${LEDGER_TAB}'`))).toHaveLength(2);
+		expect(h.api.tab(OUT).grid.some((r) => r[8] === "같이장부")).toBe(true);
+	});
 	it("출력이 실패해도 기록은 성공, /sync 안내", async () => {
 		const h = await linkedWithOutput();
 		h.api.tab(OUT).grid = [["머리글 없음"]];

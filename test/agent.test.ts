@@ -1,5 +1,6 @@
 /** 대화 흐름 테스트 (Python test_agent.py + test_agent_exceptions.py + test_usage.py를 옮김) */
 import { describe, expect, it } from "vite-plus/test";
+import { DRAFT_TTL_MS } from "../src/core/agent.ts";
 import { CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
 import {
 	type LLMClient,
@@ -11,6 +12,7 @@ import {
 	BYEOL,
 	CHAT,
 	Harness,
+	NOW,
 	photo,
 	sample,
 	SHEET_ID,
@@ -327,5 +329,41 @@ describe("사용 기록·보고서 (7단계)", () => {
 		const report = await h.say({ command: "report" });
 		expect(report.text).toContain("기록 1건 중 그대로 1건 → 100% ⏳ 판단 보류");
 		expect(report.text).toContain("오늘 Workers AI 사용량");
+	});
+});
+
+describe("오래된 확인 카드 정리 (R1)", () => {
+	const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+	it("7일이 지나면 초안을 지우고, 그 카드의 버튼은 만료 안내", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		expect(Object.keys(h.data.drafts)).toHaveLength(1);
+		h.at = later(DRAFT_TTL_MS + 60_000);
+		expect((await h.press(card, "✅")).text).toContain("만료된 요청");
+		expect(h.data.drafts).toEqual({});
+		expect(h.ledgerRows()).toHaveLength(0);
+	});
+	it("7일 안이면 그대로 기록", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		h.at = later(DRAFT_TTL_MS - 60_000);
+		expect((await h.press(card, "✅")).text).toContain("기록했어요");
+	});
+	it("답을 기다리던 초안이 지워지면 기다림도 끝", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		await h.press(card, "✏️");
+		expect(h.data.awaitingCorrection).not.toBeNull();
+		h.at = later(DRAFT_TTL_MS + 60_000);
+		await h.say("오늘 저녁 뭐 먹지?");
+		expect(h.data.awaitingCorrection).toBeNull();
+	});
+	it("예전에 저장된 초안(만든 시각 없음)은 지금부터 7일", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		for (const d of Object.values(h.data.drafts)) delete d.createdAt;
+		h.at = later(DRAFT_TTL_MS + 60_000);
+		expect((await h.press(card, "✅")).text).toContain("기록했어요");
 	});
 });

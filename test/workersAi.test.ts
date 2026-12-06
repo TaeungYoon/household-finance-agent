@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { LLMBadOutput, LLMUnavailable } from "../src/core/llm/base.ts";
 import { createLlms } from "../src/core/llm/factory.ts";
-import { FakeLLM } from "../src/core/llm/fake.ts";
 import { extractJsonObject, WorkersAiLLM } from "../src/core/llm/workersAi.ts";
 
 const REQUEST = { system: "S", userText: "U", jsonSchema: { type: "object" } };
@@ -88,10 +87,8 @@ describe("Workers AI 어댑터", () => {
 });
 
 describe("LLM 만들기", () => {
-	it("fake / workers-ai / 텍스트 모델 분리", async () => {
-		const [f1, f2] = await createLlms({ LLM_PROVIDER: "fake" });
-		expect(f1).toBeInstanceOf(FakeLLM);
-		expect(f2).toBe(f1);
+	it("workers-ai / 텍스트 모델 분리, 가짜 LLM은 배포본에서 못 고름", async () => {
+		await expect(createLlms({ LLM_PROVIDER: "fake" })).rejects.toThrow("지원하지 않는");
 		const ai = new FakeAi({});
 		const [a, b] = await createLlms({
 			AI: ai,

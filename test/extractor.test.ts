@@ -19,7 +19,7 @@ import {
 	LLMBadOutput,
 	LLMUnavailable,
 } from "../src/core/llm/base.ts";
-import { type Expectation, FakeLLM, loadSampleExpectations } from "../src/core/llm/fake.ts";
+import { type Expectation, FakeLLM, loadSampleExpectations } from "./fakeLlm.ts";
 import { parseDraft } from "../src/core/models.ts";
 
 const TODAY = "2025-11-30";

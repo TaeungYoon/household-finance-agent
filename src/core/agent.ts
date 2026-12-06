@@ -28,7 +28,7 @@ import {
 	updateDraft,
 } from "./models.ts";
 import { OUTPUT_CONFIG_TAB, OutputSheet } from "./output.ts";
-import { ensureTemplate, LedgerSheet, parseSheetId } from "./sheets.ts";
+import { dailyTotalOf, ensureTemplate, LedgerSheet, parseSheetId } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
 
@@ -47,7 +47,11 @@ export interface PendingDraft {
 	duplicateChecked: boolean; // EX-06 질문에 "다른 결제예요"라고 답함
 	cancelTarget: LedgerRecord | null; // EX-05 지울 수 있는 원래 결제 기록
 	trace: DraftTrace | null; // 사용 기록용 (결제 내용 없음)
+	createdAt?: number; // 만든 시각(ms). 오래된 초안 정리용 (예전에 저장된 초안에는 없음)
 }
+
+/** 확인 대기 초안을 남겨 두는 기간. 지나면 정리하고, 그 카드의 버튼은 "만료된 요청" (EX-10) */
+export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 채팅방 하나의 저장 상태 */
 export interface ChatData {
@@ -109,6 +113,7 @@ export class Agent {
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
 		const payer = this.deps.allowedUsers[msg.userKey];
 		if (!payer) return []; // 허용되지 않은 사용자는 무시 (FR-17)
+		this.pruneDrafts(data);
 
 		if (msg.command === "start") return [this.welcome(data)];
 		if (msg.command === "sheet") return [this.sheetInfo(data)];
@@ -129,6 +134,18 @@ export class Agent {
 		data.awaitingField = null; // 답을 기다리는 중에 새 결제 문자·사진이 오면 새 지출로 처리
 		data.awaitingCorrection = null;
 		return [await this.extract(msg, payer, data)];
+	}
+
+	/** 오래된 확인 대기 초안을 저장소에서 지웁니다 (누르지 않고 둔 카드가 쌓이지 않게) */
+	private pruneDrafts(data: ChatData): void {
+		const now = this.now().getTime();
+		for (const [id, pending] of Object.entries(data.drafts)) {
+			pending.createdAt ??= now; // 예전에 저장된 초안은 지금부터 계산
+			if (now - pending.createdAt <= DRAFT_TTL_MS) continue;
+			delete data.drafts[id];
+			if (data.awaitingCorrection === id) data.awaitingCorrection = null;
+			if (data.awaitingField?.[0] === id) data.awaitingField = null;
+		}
 	}
 
 	/** 처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). busy: 앞의 입력을 처리 중인지 */
@@ -184,10 +201,10 @@ export class Agent {
 	}
 
 	/** 출력 탭(예: 일일 가계부)을 지출내역 기준으로 다시 씀 (D1). 실패해도 기록은 그대로라 안내 문구만 돌려줌 */
-	private async syncOutput(data: ChatData): Promise<string> {
+	private async syncOutput(data: ChatData, records?: LedgerRecord[]): Promise<string> {
 		if (!data.link) return "";
 		try {
-			await new OutputSheet(this.deps.sheetsApi, data.link.sheetId, this.sheet(data)).sync();
+			await new OutputSheet(this.deps.sheetsApi, data.link.sheetId, this.sheet(data)).sync(records);
 			return "";
 		} catch (error) {
 			if (!(error instanceof SheetError)) console.log(`출력 반영 실패: ${String(error)}`);
@@ -259,6 +276,7 @@ export class Agent {
 			categories,
 			duplicateChecked: false,
 			cancelTarget: null,
+			createdAt: clock.ms,
 			trace: {
 				source,
 				model: result.model,
@@ -522,6 +540,7 @@ export class Agent {
 			throw error;
 		}
 		let total;
+		let records: LedgerRecord[];
 		try {
 			const sheet = this.sheet(data);
 			if (draft.transaction_type === "approval" && !pending.duplicateChecked) {
@@ -539,7 +558,8 @@ export class Agent {
 				}
 			}
 			await sheet.append(row);
-			total = await sheet.dailyTotal(clock.date);
+			records = await sheet.records(); // 한 번 읽어 오늘 합계와 출력 반영에 같이 씀
+			total = dailyTotalOf(records, clock.date);
 		} catch (error) {
 			if (!(error instanceof SheetError)) throw error;
 			return {
@@ -548,7 +568,7 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
-		const outputNote = await this.syncOutput(data);
+		const outputNote = await this.syncOutput(data, records);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
 		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}` };
@@ -563,16 +583,18 @@ export class Agent {
 		if (!target) return this.nextStep(pending, data);
 		const today = this.clock().date;
 		let total;
+		let records: LedgerRecord[];
 		try {
 			const sheet = this.sheet(data);
 			await sheet.delete(target);
-			total = await sheet.dailyTotal(today);
+			records = await sheet.records();
+			total = dailyTotalOf(records, today);
 		} catch (error) {
 			if (error instanceof SheetError) return { text: error.message };
 			throw error;
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "deleted_original");
-		const outputNote = await this.syncOutput(data);
+		const outputNote = await this.syncOutput(data, records);
 		return {
 			text:
 				`원래 내역(${fmt.shortDay(target.date, today)} ${target.merchantItems} ${fmt.won(target.amount)})을 지웠어요 🗑\n` +

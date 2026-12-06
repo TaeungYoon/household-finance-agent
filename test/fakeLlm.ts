@@ -1,5 +1,5 @@
 /**
- * 가짜 LLM: 모델 없이 정해 둔 정답을 돌려줍니다 (요구사항 §4.1). 테스트와 개발용.
+ * 가짜 LLM: 모델 없이 정해 둔 정답을 돌려줍니다 (요구사항 §4.1). 테스트 전용 (배포본에 들어가지 않음).
  *
  * `samples/expected/*.json` 정답 파일을 씁니다.
  * - 텍스트: 정답 파일의 match_keywords가 모두 들어 있는 것 중 키워드가 가장 많은 것
@@ -9,9 +9,14 @@
  * - 분류만 묻기(categorize): 맞는 정답의 분류
  * 답은 실제 LLM과 같은 단순 형식(toLlmOutput)으로 돌려줍니다.
  */
-import { makeDate } from "../dates.ts";
-import { toLlmOutput } from "../extractor.ts";
-import { type LLMClient, type LLMRequest, type LLMResult, sha256Hex } from "./base.ts";
+import { makeDate } from "../src/core/dates.ts";
+import { toLlmOutput } from "../src/core/extractor.ts";
+import {
+	type LLMClient,
+	type LLMRequest,
+	type LLMResult,
+	sha256Hex,
+} from "../src/core/llm/base.ts";
 
 export interface Expectation {
 	name: string;
@@ -27,11 +32,11 @@ const NOT_EXPENSE = { is_expense: false };
 
 /** 저장소의 samples/ 정답과 이미지를 읽어 Expectation 목록을 만듭니다. */
 export async function loadSampleExpectations(): Promise<Expectation[]> {
-	const specs = import.meta.glob<Record<string, unknown>>("../../../samples/expected/*.json", {
+	const specs = import.meta.glob<Record<string, unknown>>("../samples/expected/*.json", {
 		eager: true,
 		import: "default",
 	});
-	const images = import.meta.glob<string>("../../../samples/*.png", {
+	const images = import.meta.glob<string>("../samples/*.png", {
 		eager: true,
 		query: "?inline",
 		import: "default",

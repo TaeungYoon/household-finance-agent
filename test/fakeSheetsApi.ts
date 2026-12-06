@@ -59,8 +59,12 @@ export class FakeSheetsApi implements SheetsApi {
 		return this.tabs.map((t) => ({ title: t.title, sheetId: t.sheetId }));
 	}
 
+	/** 읽은 범위 기록 (호출 횟수 확인용) */
+	reads: string[] = [];
+
 	async getValues(_id: string, range: string) {
 		this.check();
+		this.reads.push(range);
 		const r = parseRange(range);
 		const t = this.tab(r.title);
 		const rows = t.grid.slice(r.startRow, r.endRow === undefined ? undefined : r.endRow + 1);
