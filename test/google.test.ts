@@ -106,6 +106,7 @@ describe("REST 호출", () => {
 		expect(append.url).toContain(
 			`/values/${encodeURIComponent("'지출내역'!A:I")}:append?valueInputOption=USER_ENTERED`,
 		);
+		expect(append.url).toContain("insertDataOption=OVERWRITE"); // 서식 있는 빈 줄에 씀
 		expect(JSON.parse(String(append.init.body))).toEqual({ values: [["2025-11-30", 10000]] });
 	});
 

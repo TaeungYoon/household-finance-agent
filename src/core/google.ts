@@ -23,7 +23,8 @@ export interface SheetsApi {
 	listSheets(spreadsheetId: string): Promise<{ title: string; sheetId: number }[]>;
 	getValues(spreadsheetId: string, range: string): Promise<string[][]>;
 	updateValues(spreadsheetId: string, range: string, values: (string | number)[][]): Promise<void>;
-	/** 줄 추가 후 추가된 범위(예: '지출내역'!A5:I5)를 돌려줌 */
+	/** 줄 추가 후 추가된 범위(예: '지출내역'!A5:I5)를 돌려줌.
+	 *  새 줄을 끼워 넣지 않고 표 아래 빈 줄에 씁니다 (빈 줄에는 템플릿의 날짜·금액 서식이 있음) */
 	appendValues(
 		spreadsheetId: string,
 		range: string,
@@ -166,7 +167,7 @@ export class GoogleSheetsApi implements SheetsApi {
 	async appendValues(id: string, range: string, values: (string | number)[][]) {
 		const body = await this.call<{ updates?: { updatedRange?: string } }>(
 			"POST",
-			`${encodeURIComponent(id)}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+			`${encodeURIComponent(id)}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=OVERWRITE`,
 			{ values },
 		);
 		return body.updates?.updatedRange ?? "";

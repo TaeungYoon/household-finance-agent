@@ -51,6 +51,22 @@ async function addSheet(
 	return created.sheetId;
 }
 
+/** 지출내역 탭의 날짜·금액·입력시각 표시 형식 (2행부터 끝까지). 여러 번 적용해도 같음 */
+function ledgerFormatRequests(sheetId: number): Record<string, unknown>[] {
+	const numberFormat = (index: number, type: string, pattern: string) => ({
+		repeatCell: {
+			range: { sheetId, startRowIndex: 1, startColumnIndex: index, endColumnIndex: index + 1 },
+			cell: { userEnteredFormat: { numberFormat: { type, pattern } } },
+			fields: "userEnteredFormat.numberFormat",
+		},
+	});
+	return [
+		numberFormat(0, "DATE", "yyyy-mm-dd"),
+		numberFormat(5, "NUMBER", "#,##0"),
+		numberFormat(7, "DATE_TIME", "yyyy-mm-dd hh:mm"),
+	];
+}
+
 async function setupLedger(
 	api: SheetsApi,
 	id: string,
@@ -64,13 +80,6 @@ async function setupLedger(
 		startRowIndex: 1,
 		startColumnIndex: index,
 		endColumnIndex: index + 1,
-	});
-	const numberFormat = (index: number, type: string, pattern: string) => ({
-		repeatCell: {
-			range: col(index),
-			cell: { userEnteredFormat: { numberFormat: { type, pattern } } },
-			fields: "userEnteredFormat.numberFormat",
-		},
 	});
 	await api.batchUpdate(id, [
 		{
@@ -92,9 +101,7 @@ async function setupLedger(
 				fields: "userEnteredFormat.textFormat.bold",
 			},
 		},
-		numberFormat(0, "DATE", "yyyy-mm-dd"),
-		numberFormat(5, "NUMBER", "#,##0"),
-		numberFormat(7, "DATE_TIME", "yyyy-mm-dd hh:mm"),
+		...ledgerFormatRequests(sheetId),
 		{
 			// 분류 열: 분류표 탭 목록에서 고르는 드롭다운. strict=false라 목록에 없는 값은 경고만
 			setDataValidation: {
@@ -157,6 +164,8 @@ export async function ensureTemplate(
 		}
 		const top = await api.getValues(id, `${quote(title)}!A1:Z5`);
 		if (headerMatches(top[0])) {
+			// 같이장부가 만든 탭: 날짜·금액 표시 형식을 다시 적용 (새 줄에 형식이 빠진 경우를 바로잡음)
+			await api.batchUpdate(id, ledgerFormatRequests(sheetId));
 			result.ledgerTab = title;
 			return result;
 		}
@@ -177,7 +186,17 @@ export function safeText(value: string | number): string | number {
 	return typeof value === "string" && /^[=+\-@]/.test(value) ? `'${value}` : value;
 }
 
+/** 구글 시트 날짜 일련번호(1899-12-30부터 센 날수, 예: 46362 = 2026-12-06) → 날짜 */
+function serialToDate(serial: number): string {
+	return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000).toISOString().slice(0, 10);
+}
+
 export function parseDateCell(text: string): string | null {
+	// 날짜 칸에 표시 형식이 없으면 일련번호(숫자)로 읽힘 → 날짜로 바꿈 (약 1954~2119년 범위만)
+	if (/^\d{5}(\.\d+)?$/.test((text ?? "").trim())) {
+		const serial = Number(text);
+		if (serial >= 20000 && serial <= 80000) return serialToDate(serial);
+	}
 	const digits = (text ?? "").match(/\d+/g) ?? [];
 	if (digits.length >= 3 && digits[0]?.length === 4) {
 		const [y, m, d] = digits.slice(0, 3).map(Number);
