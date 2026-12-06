@@ -34,7 +34,7 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 | C1 | TypeScript 뼈대 + 순수 로직 | ✅ 완료 | vitest 71개 통과(Workers 런타임), 타입 검사 통과. models·categories·cardParser·answers·formatter·dates |
 | C2 | Workers AI + extractor + 모델 비교 | ✅ 완료 | **llama-4-scout 선택**: 가상 8/8, 실제 영수증 1/1, 문자 약 1초·영수증 3~13초. vitest 99개 통과 |
 | C3 | 구글 시트 REST(JWT) | ✅ 완료 | vitest 125개 통과. 실제 시트(부부공동가계부) 점검 통과: 기존 탭 보존·기록·합계·중복 후보·삭제. 새 탭 만들기(서식·드롭다운)는 실제 API로 아직 미확인 → C5 온보딩("없어요, 새로 만들래요")에서 확인하기로 함 |
-| C4 | 대화 흐름 + Durable Object + D1 + `/report` | ⬜ | |
+| C4 | 대화 흐름 + Durable Object + D1 + `/report` | ✅ 완료 | vitest 157개 통과, 빌드 확인(DO·D1·AI 설정 포함, 비밀값 없음). 실제 DO 동작은 C5 배포에서 확인 |
 | C5 | 텔레그램 webhook + 배포 + 실사용 재확인 | ⬜ | PC 봇 끄기. 빈 시트에서 탭 만들기(C3 미확인 항목) 확인 |
 | C6 | Python 삭제, 문서 정리 | ⬜ | |
 

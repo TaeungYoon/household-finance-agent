@@ -1,6 +1,8 @@
 // 같이장부 Worker 입구. C5단계에서 텔레그램 webhook을 받도록 바뀝니다.
 import { type DevEnv, handleDev } from "./dev.ts";
 
+export { ChatRoom } from "./chat/ChatRoom.ts";
+
 interface Env extends DevEnv {
 	DEV_ROUTES: string;
 }

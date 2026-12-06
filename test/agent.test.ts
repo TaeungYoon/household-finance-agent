@@ -1,0 +1,331 @@
+/** 대화 흐름 테스트 (Python test_agent.py + test_agent_exceptions.py + test_usage.py를 옮김) */
+import { describe, expect, it } from "vite-plus/test";
+import { CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
+import {
+	type LLMClient,
+	type LLMRequest,
+	type LLMResult,
+	LLMUnavailable,
+} from "../src/core/llm/base.ts";
+import {
+	BYEOL,
+	CHAT,
+	Harness,
+	photo,
+	sample,
+	SHEET_ID,
+	SHEET_URL,
+	STRANGER,
+	WOONG,
+} from "./harness.ts";
+
+const linked = async (llm?: LLMClient) => {
+	const h = await Harness.create(llm);
+	await h.link();
+	return h;
+};
+
+class DownLLM implements LLMClient {
+	readonly name = "down";
+	async generateStructured(): Promise<LLMResult> {
+		throw new LLMUnavailable("꺼짐");
+	}
+}
+
+/** 영수증 추출 결과를 정해 주는 LLM (빠진 값 시나리오용) */
+class ScriptedDraftLLM implements LLMClient {
+	readonly name = "scripted";
+	constructor(private data: Record<string, unknown>) {}
+	async generateStructured(request: LLMRequest): Promise<LLMResult> {
+		if (request.purpose === "revise") {
+			return {
+				data: { ...this.data, category: request.userText.includes("실내화") ? "육아" : "모름" },
+				model: this.name,
+				elapsedSeconds: 0,
+			};
+		}
+		return { data: this.data, model: this.name, elapsedSeconds: 0 };
+	}
+}
+const BLURRY = {
+	is_expense: true,
+	merchant: "동네빵집",
+	items: ["식빵"],
+	amount: 0,
+	date: "",
+	payment_method: "cash",
+	category: "모름",
+	amount_evidence: "",
+	merchant_evidence: "동네빵집",
+};
+
+describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
+	it("허용되지 않은 사용자는 무시", async () => {
+		const h = await Harness.create();
+		expect(await h.send({ text: "안녕" }, STRANGER)).toEqual([]);
+	});
+	it("시트가 없으면 첫 메시지에 온보딩", async () => {
+		const h = await Harness.create();
+		const reply = await h.say("안녕");
+		expect(reply.text).toContain("가계부가 있나요");
+		expect(reply.choices!.map((c) => c.action)).toEqual(["onboard:have", "onboard:new"]);
+	});
+	it("새 가계부: 템플릿 작성, 기존 탭 보존, 연결 저장", async () => {
+		const h = await Harness.create();
+		const guide = await h.press(await h.say({ command: "start" }), "✨");
+		expect(guide.text).toContain("지출내역 탭");
+		expect(guide.text).toContain("bot@example.iam.gserviceaccount.com");
+		expect((await h.say(SHEET_URL)).text).toContain("준비 완료");
+		expect(h.api.titles()).toEqual(["일일 가계부", CATEGORY_TAB, LEDGER_TAB]);
+		expect(h.data.link).toMatchObject({
+			sheetId: SHEET_ID,
+			ledgerTab: LEDGER_TAB,
+			linkedBy: "웅이",
+		});
+	});
+	it("기존 가계부 안내에는 템플릿 미리보기가 없음", async () => {
+		const h = await Harness.create();
+		const guide = await h.press(await h.say({ command: "start" }), "📄");
+		expect(guide.text).not.toContain("지출내역 탭");
+		expect(guide.text).toContain("공유");
+	});
+	it("잘못된 주소·공유 안 된 시트는 안내하고 계속 기다림 (EX-07)", async () => {
+		const h = await Harness.create();
+		await h.press(await h.say({ command: "start" }), "✨");
+		expect((await h.say("가계부 여기 있어")).text).toContain("주소가 아닌 것 같아요");
+		const original = h.api.listSheets.bind(h.api);
+		h.api.listSheets = async () => {
+			throw new (await import("../src/core/google.ts")).SheetAccessDenied(
+				"시트를 열 수 없어요. 공유해 주세요",
+			);
+		};
+		expect((await h.say(SHEET_URL)).text).toContain("공유");
+		h.api.listSheets = original;
+		expect((await h.say(SHEET_URL)).text).toContain("준비 완료");
+	});
+	it("/sheet: 연결된 시트와 다시 연결", async () => {
+		const h = await linked();
+		const info = await h.say({ command: "sheet" });
+		expect(info.text).toContain(SHEET_ID);
+		expect((await h.press(info, "🔄")).text).toContain("공유");
+	});
+	it("저장했다 다시 불러와도 이어짐 (재시작)", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		h.agent = h.makeAgent(new DownLLM()); // 프로그램 재시작
+		expect((await h.press(card, "✅")).text).toContain("기록했어요");
+	});
+});
+
+describe("기본 흐름 (시나리오 ②③)", () => {
+	it("카드 문자 → 확인 카드 → 기록 → 오늘 총지출", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		expect(card.text).toContain("이렇게 기록할까요");
+		expect(card.text).toContain('근거: "10,000원"');
+		expect(card.choices!.map((c) => c.label)).toEqual(["✅ 기록", "✏️ 수정", "❌ 취소"]);
+		expect((await h.press(card, "✅")).text).toBe(
+			"기록했어요 ✅\n오늘 총지출: 10,000원 (웅이 10,000 / 별이 0)",
+		);
+		expect(h.ledgerRows()).toEqual([
+			[
+				"2025-11-30",
+				"웅이",
+				"카드(삼성1234)",
+				"맥도날드",
+				"외식",
+				"10,000",
+				"10,000원 / 11/30 18:00 / 맥도날드",
+				"2025-11-30 18:05",
+				"웅이",
+			],
+		]);
+	});
+	it("별이의 영수증 사진, 결제자별 합계", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		const card = await h.say({ image: photo("receipt_happy_mart.png") }, BYEOL);
+		expect(card.text).toContain("👤 별이");
+		expect(card.text).toContain("💵 현금");
+		expect((await h.press(card, "✅", BYEOL)).text).toContain(
+			"오늘 총지출: 17,800원 (웅이 10,000 / 별이 7,800)",
+		);
+	});
+	it("누가 눌러도 되고 입력자는 누른 사람", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt"), WOONG), "✅", BYEOL);
+		const row = h.ledgerRows()[0];
+		expect([row[1], row[8]]).toEqual(["웅이", "별이"]);
+	});
+	it("취소 버튼·두 번 누르기·지출 아님·카드 둘 독립", async () => {
+		const h = await linked();
+		expect((await h.press(await h.say(sample("card_mcdonalds.txt")), "❌")).text).toBe(
+			"기록하지 않았어요.",
+		);
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		await h.press(card, "✅");
+		expect((await h.press(card, "✅")).text).toContain("만료된 요청");
+		expect((await h.say("오늘 저녁 뭐 먹지?")).text).toContain("지출 내역이 아닌 것 같아요");
+		const first = await h.say(sample("card_mcdonalds.txt"));
+		const second = await h.say(sample("kakao_shinhan_kidsmall.txt"));
+		await h.press(second, "✅");
+		await h.press(first, "❌");
+		expect(h.ledgerRows().map((r) => r[3])).toEqual(["맥도날드", "아이옷몰"]);
+	});
+});
+
+describe("빠진 값·수정 (EX-02, EX-03, FR-13)", () => {
+	it("금액 → 날짜 → 분류를 하나씩 묻고, 지난 날짜 확인 (EX-04)", async () => {
+		const h = await linked(new ScriptedDraftLLM(BLURRY));
+		expect((await h.say({ image: photo("receipt_happy_mart.png") })).text).toContain(
+			"금액을 못 읽었어요",
+		);
+		expect((await h.say("몰라")).text).toContain("금액을 알아듣지 못했어요");
+		expect((await h.say("4,500원")).text).toContain("날짜를 못 읽었어요");
+		expect((await h.say("어제")).text).toContain("품목(분류)을 잘 모르겠어요");
+		const confirm = await h.say("아이 실내화");
+		expect(confirm.text).toContain("🏷 육아");
+		expect(confirm.text).toContain("📌 오늘이 아닌 11/29 지출이에요");
+		expect(confirm.choices![0].label).toBe("✅ 11/29로 기록");
+		expect((await h.press(confirm, "✅")).text).toContain("11/29 지출로 기록");
+		const row = h.ledgerRows()[0];
+		expect([row[0], row[4], row[5], row[6]]).toEqual([
+			"2025-11-29",
+			"육아",
+			"4,500",
+			"동네빵집 / 직접 입력: 4,500원",
+		]);
+	});
+	it("분류 버튼, 분류 이름 직접 입력, 다시 묻기", async () => {
+		const h = await linked();
+		const ask = await h.say(sample("card_coupang.txt")); // 쿠팡 → 분류 모름
+		expect(ask.choices!.map((c) => c.label)).not.toContain("✅ 기록");
+		const confirm = await h.press(ask, "육아");
+		expect(confirm.choices!.map((c) => c.label)).toEqual(["✅ 기록", "✏️ 수정", "❌ 취소"]);
+		await h.say(sample("card_coupang.txt"));
+		expect((await h.say("생활용품")).text).toContain("🏷 생활용품");
+		const h2 = await linked(new ScriptedDraftLLM({ ...BLURRY, amount: 4500, date: "2025-11-30" }));
+		await h2.say({ image: photo("receipt_happy_mart.png") });
+		expect((await h2.say("그냥 이것저것")).text).toContain("어떤 분류인지 모르겠어요");
+	});
+	it("자유 수정, 수정 대기 중 새 카드 문자는 새 지출", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✏️");
+		const revised = await h.say("분류는 육아야");
+		expect(revised.text).toContain("🏷 육아");
+		await h.press(revised, "✏️");
+		const fresh = await h.say(sample("card_mcdonalds.txt"));
+		expect(fresh.text).toContain("맥도날드");
+	});
+	it("묻는 중 취소하면 더 기다리지 않음", async () => {
+		const h = await linked();
+		expect((await h.press(await h.say(sample("card_coupang.txt")), "❌")).text).toBe(
+			"기록하지 않았어요.",
+		);
+		expect((await h.say("생활용품")).text).toContain("지출 내역이 아닌");
+	});
+});
+
+describe("중복·승인취소·금액 확인 (EX-05, EX-06, EX-11)", () => {
+	it("같은 결제 두 번 → 사용자가 정함", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		const q = await h.press(await h.say(sample("card_mcdonalds.txt"), BYEOL), "✅", BYEOL);
+		expect(q.text).toContain("맥도날드 10,000원 · 웅이 기록(18:05)");
+		expect((await h.press(q, "같은 결제예요", BYEOL)).text).toContain("이미 기록된 내역이라");
+		const q2 = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect((await h.press(q2, "다른 결제예요")).text).toContain("오늘 총지출: 20,000원");
+	});
+	it("승인취소: 원래 분류 이어받고 원래 내역 삭제", async () => {
+		const h = await linked();
+		await h.press(await h.press(await h.say(sample("card_coupang.txt")), "생활용품"), "✅");
+		const q = await h.say(sample("card_coupang_cancel.txt"));
+		expect(q.text).toContain("🏷 생활용품");
+		expect(q.text).toContain("원래 결제 기록: 11/30 쿠팡 32,000원 (2번째 줄)");
+		expect(q.choices!.map((c) => c.label)).toEqual([
+			"🗑 원래 내역 삭제",
+			"➖ -32,000원으로 기록",
+			"❌ 그냥 두기",
+		]);
+		expect((await h.press(q, "🗑")).text).toContain("원래 내역(11/30 쿠팡 32,000원)을 지웠어요");
+		expect(h.ledgerRows()).toEqual([]);
+	});
+	it("승인취소: 마이너스 기록, 중복으로 보지 않음 / 원래 기록 없음", async () => {
+		const h = await linked();
+		await h.press(await h.press(await h.say(sample("card_coupang.txt")), "생활용품"), "✅");
+		const done = await h.press(await h.say(sample("card_coupang_cancel.txt")), "➖");
+		expect(done.text).toContain("오늘 총지출: 0원");
+		expect(h.ledgerRows().map((r) => r[5])).toEqual(["32,000", "-32,000"]);
+		const h2 = await linked();
+		const q = await h2.press(await h2.say(sample("card_coupang_cancel.txt")), "생활용품");
+		expect(q.text).toContain("원래 결제 기록은 찾지 못했어요");
+	});
+	it("금액이 근거와 다르면 경고", async () => {
+		const h = await linked(
+			new ScriptedDraftLLM({
+				...BLURRY,
+				amount: 6000,
+				date: "2025-11-30",
+				category: "의료",
+				amount_evidence: "합계 8,500",
+			}),
+		);
+		expect((await h.say({ image: photo("receipt_happy_mart.png") })).text).toContain(
+			"⚠️ 금액이 근거 문구의 숫자와 달라요",
+		);
+	});
+});
+
+describe("LLM 오류 (EX-08)·처리 중 표시 (FR-16, FR-21)", () => {
+	it("영수증은 안내, 카드 문자는 분류만 ❓로 진행", async () => {
+		const h = await linked(new DownLLM());
+		expect((await h.say({ image: photo("receipt_happy_mart.png") })).text).toBe(
+			"지금 처리하지 못했어요. 잠시 후 다시 보내주세요.",
+		);
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		expect(card.text).toContain("10,000원");
+		expect(card.text).toContain("품목(분류)을 잘 모르겠어요");
+	});
+	it("처리 중 표시는 연결 후 사진에만, 처리 중이면 순서 안내, 낯선 사람에겐 없음", async () => {
+		const h = await Harness.create();
+		const msg = { chatKey: CHAT, userKey: WOONG, image: photo("receipt_happy_mart.png") };
+		expect(h.agent.progressText(msg, h.data, false)).toBeNull();
+		await h.link();
+		expect(h.agent.progressText(msg, h.data, false)).toContain("영수증 읽는 중");
+		expect(
+			h.agent.progressText({ ...msg, image: undefined, text: "hi" }, h.data, false),
+		).toBeNull();
+		expect(h.agent.progressText({ ...msg, image: undefined, text: "hi" }, h.data, true)).toBe(
+			"⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.",
+		);
+		expect(h.agent.progressText({ ...msg, userKey: STRANGER }, h.data, true)).toBeNull();
+	});
+});
+
+describe("사용 기록·보고서 (7단계)", () => {
+	it("결과·물어본 값·고친 값만 남기고 결제 내용은 남기지 않음", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "❌");
+		await h.say("오늘 저녁 뭐 먹지?");
+		await h
+			.press(await h.say(sample("card_coupang.txt")), "생활용품")
+			.then((r) => h.press(r, "✅"));
+		expect(h.usage.events.map((e) => [e.outcome, e.source, e.asked, e.touched])).toEqual([
+			["recorded", "card_text", [], []],
+			["cancelled", "card_text", [], []],
+			["not_expense", "text", [], []],
+			["recorded", "card_text", ["category"], ["category"]],
+		]);
+		const raw = JSON.stringify(h.usage.events);
+		for (const secret of ["맥도날드", "10000", "1234", "삼성", "쿠팡"])
+			expect(raw).not.toContain(secret);
+	});
+	it("/report", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		const report = await h.say({ command: "report" });
+		expect(report.text).toContain("기록 1건 중 그대로 1건 → 100% ⏳ 판단 보류");
+		expect(report.text).toContain("오늘 Workers AI 사용량");
+	});
+});
