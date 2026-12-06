@@ -162,5 +162,7 @@ export const ASK_CORRECTION =
 	"고칠 내용을 알려 주세요. 예: '분류는 육아야', '금액은 12,000원', '날짜는 11/29'";
 export const CANCELLED = "기록하지 않았어요.";
 export const INVALID_IMAGE = "사진을 읽을 수 없어요. 다른 사진으로 다시 보내주세요.";
+export const INTERRUPTED =
+	"⚠️ 앞의 입력을 처리하다가 중단됐어요. 시트에 기록됐는지 확인하고, 안 됐으면 다시 보내 주세요.";
 export const QUEUED = "⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.";
 export const READING_RECEIPT = "🧾 영수증 읽는 중이에요… (10초쯤 걸려요)";
