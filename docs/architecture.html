@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>같이장부 — 동작 구조</title>
+<style>
+	:root {
+		--bg: #f7f7f5; --card: #ffffff; --ink: #1f2328; --muted: #5b6370; --line: #d0d4da;
+		--tg: #2a9fd6; --cf: #f38020; --core: #6a4fd8; --ai: #0f9d8a; --sheet: #188038; --db: #b5651d;
+		--tg-bg: #e8f5fc; --cf-bg: #fff4ea; --core-bg: #f1edfd; --ai-bg: #e6f6f3; --sheet-bg: #e8f4ec; --db-bg: #f9efe5;
+	}
+	* { box-sizing: border-box; }
+	body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.65 "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+	main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+	h1 { font-size: 28px; margin: 0 0 4px; }
+	h2 { font-size: 20px; margin: 44px 0 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+	.sub { color: var(--muted); margin: 0 0 20px; }
+	.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 12px 0; }
+	svg { width: 100%; height: auto; display: block; }
+	svg text { font-family: inherit; fill: var(--ink); }
+	.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+	.legend span::before { content: ""; display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+	table { width: 100%; border-collapse: collapse; font-size: 14px; }
+	th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+	th { background: #f0f1f3; font-weight: 600; }
+	code { font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; background: #f0f1f3; padding: 1px 5px; border-radius: 4px; }
+	ul { margin: 6px 0; padding-left: 22px; }
+	.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+	.grid .card { margin: 0; }
+	.grid h3 { margin: 0 0 6px; font-size: 16px; }
+	.note { font-size: 13px; color: var(--muted); }
+	footer { margin-top: 48px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+	<h1>같이장부 — 기술적으로 어떻게 동작하나요?</h1>
+	<p class="sub">부부가 텔레그램으로 카드 결제 문자나 영수증 사진을 보내면, 확인을 받은 뒤 구글 시트 가계부에 기록하는 봇입니다. 모든 것이 Cloudflare에서 돌아가서 PC를 켜 둘 필요가 없습니다. (2026-12-06 기준)</p>
+
+	<!-- ───────────── 1. 전체 구성 ───────────── -->
+	<h2>1. 전체 구성</h2>
+	<p class="sub">누가 누구와 이야기하는지 한눈에 봅니다. 번호는 메시지가 지나가는 순서입니다.</p>
+	<div class="card">
+	<svg viewBox="0 0 1000 540" role="img" aria-label="전체 구성도">
+		<defs>
+			<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6370"/></marker>
+		</defs>
+
+		<!-- 텔레그램 -->
+		<rect x="15" y="170" width="185" height="160" rx="12" fill="var(--tg-bg)" stroke="var(--tg)" stroke-width="2"/>
+		<text x="107" y="200" text-anchor="middle" font-size="17" font-weight="700">📱 텔레그램</text>
+		<text x="107" y="228" text-anchor="middle" font-size="13">웅이·별이</text>
+		<text x="107" y="248" text-anchor="middle" font-size="13">(1:1 대화, 단톡방)</text>
+		<text x="107" y="278" text-anchor="middle" font-size="12" fill="#5b6370">결제 문자 붙여넣기</text>
+		<text x="107" y="296" text-anchor="middle" font-size="12" fill="#5b6370">영수증 사진 · 버튼 누르기</text>
+		<text x="107" y="314" text-anchor="middle" font-size="12" fill="#5b6370">/report /sync 명령</text>
+
+		<!-- Cloudflare 경계 -->
+		<rect x="235" y="15" width="540" height="510" rx="16" fill="var(--cf-bg)" stroke="var(--cf)" stroke-width="2" stroke-dasharray="7 5"/>
+		<text x="255" y="42" font-size="15" font-weight="700" fill="#b85a0c">☁️ Cloudflare (24시간, PC 필요 없음)</text>
+
+		<!-- Worker 입구 -->
+		<rect x="255" y="60" width="235" height="115" rx="10" fill="#fff" stroke="var(--cf)" stroke-width="2"/>
+		<text x="372" y="86" text-anchor="middle" font-size="15" font-weight="700">① Worker 입구</text>
+		<text x="372" y="106" text-anchor="middle" font-size="12" fill="#5b6370">index.ts · telegram.ts</text>
+		<text x="372" y="130" text-anchor="middle" font-size="12.5">비밀 토큰·허용 사용자 확인</text>
+		<text x="372" y="150" text-anchor="middle" font-size="12.5">줄에 넣고 곧바로 "받았음" 응답</text>
+
+		<!-- Workers AI -->
+		<rect x="510" y="60" width="125" height="115" rx="10" fill="var(--ai-bg)" stroke="var(--ai)" stroke-width="2"/>
+		<text x="572" y="88" text-anchor="middle" font-size="15" font-weight="700">🤖 Workers AI</text>
+		<text x="572" y="110" text-anchor="middle" font-size="11.5" fill="#5b6370">llama-4-scout</text>
+		<text x="572" y="136" text-anchor="middle" font-size="12">사진·문장 읽기</text>
+		<text x="572" y="155" text-anchor="middle" font-size="12">분류 고르기</text>
+
+		<!-- D1 -->
+		<rect x="650" y="60" width="110" height="115" rx="10" fill="var(--db-bg)" stroke="var(--db)" stroke-width="2"/>
+		<text x="705" y="88" text-anchor="middle" font-size="15" font-weight="700">🗄️ D1</text>
+		<text x="705" y="110" text-anchor="middle" font-size="11.5" fill="#5b6370">사용 기록</text>
+		<text x="705" y="136" text-anchor="middle" font-size="12">결과·처리 시간</text>
+		<text x="705" y="155" text-anchor="middle" font-size="12">(결제 내용 없음)</text>
+
+		<!-- ChatRoom -->
+		<rect x="255" y="215" width="505" height="120" rx="10" fill="#fff" stroke="var(--cf)" stroke-width="2"/>
+		<text x="507" y="242" text-anchor="middle" font-size="15" font-weight="700">② 채팅방 방(ChatRoom) — 채팅방마다 하나씩 (Durable Object)</text>
+		<text x="507" y="266" text-anchor="middle" font-size="12.5">입력 줄: 보낸 순서대로 한 건씩 처리 · 알람으로 깨어나 처리 (사진도 시간 넉넉)</text>
+		<text x="507" y="288" text-anchor="middle" font-size="12.5">저장소(SQLite): 연결된 시트, 확인 대기 카드(7일 지나면 정리), 처리 중 표시</text>
+		<text x="507" y="310" text-anchor="middle" font-size="12" fill="#5b6370">재배포·재시작해도 상태가 남아 이어서 동작</text>
+
+		<!-- 본체 -->
+		<rect x="255" y="375" width="505" height="130" rx="10" fill="var(--core-bg)" stroke="var(--core)" stroke-width="2"/>
+		<text x="507" y="402" text-anchor="middle" font-size="15" font-weight="700">③ 같이장부 본체 (src/core) — 텔레그램과 무관한 두뇌</text>
+		<text x="507" y="428" text-anchor="middle" font-size="12.5">추출 → 모르는 값 질문 → 확인 카드 → 중복 확인 → 기록</text>
+		<text x="507" y="450" text-anchor="middle" font-size="12.5">→ 오늘 총지출 계산 → 일일 가계부 반영 → 답장</text>
+		<text x="507" y="478" text-anchor="middle" font-size="12" fill="#5b6370">agent.ts · extractor.ts · cardParser.ts · sheets.ts · output.ts · formatter.ts</text>
+
+		<!-- 구글 시트 -->
+		<rect x="810" y="170" width="175" height="290" rx="12" fill="var(--sheet-bg)" stroke="var(--sheet)" stroke-width="2"/>
+		<text x="897" y="200" text-anchor="middle" font-size="16" font-weight="700">📊 구글 시트</text>
+		<text x="897" y="220" text-anchor="middle" font-size="11.5" fill="#5b6370">부부공동가계부</text>
+		<rect x="825" y="236" width="145" height="34" rx="6" fill="#fff" stroke="var(--sheet)"/>
+		<text x="897" y="258" text-anchor="middle" font-size="12.5">지출내역 (입력 원본)</text>
+		<rect x="825" y="278" width="145" height="34" rx="6" fill="#fff" stroke="var(--sheet)"/>
+		<text x="897" y="300" text-anchor="middle" font-size="12.5">분류표</text>
+		<rect x="825" y="320" width="145" height="34" rx="6" fill="#fff" stroke="var(--sheet)"/>
+		<text x="897" y="342" text-anchor="middle" font-size="12.5">출력설정</text>
+		<rect x="825" y="362" width="145" height="34" rx="6" fill="#fff" stroke="var(--sheet)" stroke-width="2"/>
+		<text x="897" y="384" text-anchor="middle" font-size="12.5" font-weight="700">일일 가계부 (출력)</text>
+		<text x="897" y="420" text-anchor="middle" font-size="11.5" fill="#5b6370">서비스 계정으로 접근</text>
+		<text x="897" y="438" text-anchor="middle" font-size="11.5" fill="#5b6370">부부가 만든 탭은 건드리지 않음</text>
+
+		<!-- 화살표 -->
+		<path d="M200,215 C225,190 230,140 253,125" fill="none" stroke="#5b6370" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="190" y="150" font-size="12" fill="#2a7fb0" font-weight="600">webhook</text>
+
+		<line x1="372" y1="175" x2="372" y2="212" stroke="#5b6370" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="380" y="199" font-size="12" fill="#5b6370">줄에 넣기</text>
+
+		<line x1="507" y1="335" x2="507" y2="372" stroke="#5b6370" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="515" y="359" font-size="12" fill="#5b6370">한 건씩 처리</text>
+
+		<path d="M630,375 L600,178" fill="none" stroke="var(--ai)" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="626" y="200" font-size="12" fill="var(--ai)">추출·분류</text>
+
+		<path d="M720,375 L710,178" fill="none" stroke="var(--db)" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="718" y="200" font-size="12" fill="var(--db)">기록</text>
+
+		<path d="M760,430 C785,430 790,330 807,320" fill="none" stroke="var(--sheet)" stroke-width="2" marker-start="url(#a1)" marker-end="url(#a1)"/>
+		<text x="778" y="478" font-size="12" fill="var(--sheet)">읽기·쓰기</text>
+
+		<path d="M255,450 C150,450 110,400 107,333" fill="none" stroke="var(--tg)" stroke-width="2" marker-end="url(#a1)"/>
+		<text x="40" y="420" font-size="12" fill="#2a7fb0" font-weight="600">답장·확인 카드</text>
+		<text x="40" y="437" font-size="11.5" fill="#5b6370">(텔레그램 Bot API)</text>
+	</svg>
+	<div class="legend">
+		<span style="--c: var(--tg)">텔레그램 (사용자 창구)</span>
+		<span style="--c: var(--cf)">Cloudflare Worker · Durable Object</span>
+		<span style="--c: var(--core)">같이장부 본체</span>
+		<span style="--c: var(--ai)">AI</span>
+		<span style="--c: var(--db)">사용 기록 DB</span>
+		<span style="--c: var(--sheet)">구글 시트</span>
+	</div>
+	</div>
+
+	<div class="grid">
+		<div class="card"><h3>왜 입구와 처리를 나눴나요?</h3>텔레그램은 몇 초 안에 응답이 없으면 같은 메시지를 다시 보냅니다. 그래서 입구(①)는 메시지를 줄에 넣고 바로 "받았음"이라고 답하고, 시간이 걸리는 AI·시트 작업은 채팅방 방(②)이 따로 처리합니다.</div>
+		<div class="card"><h3>왜 채팅방마다 방이 하나씩인가요?</h3>두 사람이 동시에 보내도 한 채팅방 안에서는 <b>보낸 순서대로 한 건씩</b> 처리해서 기록이 섞이지 않습니다. 1:1 대화와 단톡방은 서로 다른 방이라 서로 기다리지 않습니다.</div>
+	</div>
+
+	<!-- ───────────── 2. 한 건 처리 순서 ───────────── -->
+	<h2>2. 결제 문자 한 건이 기록되기까지</h2>
+	<p class="sub">위에서 아래로 시간이 흐릅니다. 사용자가 할 일은 <b>보내기</b>와 <b>✅ 기록 누르기</b> 두 번뿐입니다.</p>
+	<div class="card">
+	<svg viewBox="0 0 1000 830" role="img" aria-label="처리 순서도">
+		<defs>
+			<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker>
+		</defs>
+		<!-- 참여자 머리 -->
+		<g font-size="14" font-weight="700" text-anchor="middle">
+			<rect x="20" y="15" width="120" height="44" rx="8" fill="var(--tg-bg)" stroke="var(--tg)" stroke-width="2"/><text x="80" y="42">📱 사용자</text>
+			<rect x="185" y="15" width="130" height="44" rx="8" fill="#fff" stroke="var(--cf)" stroke-width="2"/><text x="250" y="42">① Worker 입구</text>
+			<rect x="345" y="15" width="130" height="44" rx="8" fill="#fff" stroke="var(--cf)" stroke-width="2"/><text x="410" y="42">② 채팅방 방</text>
+			<rect x="505" y="15" width="130" height="44" rx="8" fill="var(--core-bg)" stroke="var(--core)" stroke-width="2"/><text x="570" y="42">③ 본체</text>
+			<rect x="675" y="15" width="130" height="44" rx="8" fill="var(--ai-bg)" stroke="var(--ai)" stroke-width="2"/><text x="740" y="42">🤖 Workers AI</text>
+			<rect x="840" y="15" width="130" height="44" rx="8" fill="var(--sheet-bg)" stroke="var(--sheet)" stroke-width="2"/><text x="905" y="42">📊 구글 시트</text>
+		</g>
+		<!-- 생명선 -->
+		<g stroke="#c4c8ce" stroke-width="1.5" stroke-dasharray="5 5">
+			<line x1="80" y1="59" x2="80" y2="815"/><line x1="250" y1="59" x2="250" y2="815"/><line x1="410" y1="59" x2="410" y2="815"/>
+			<line x1="570" y1="59" x2="570" y2="815"/><line x1="740" y1="59" x2="740" y2="815"/><line x1="905" y1="59" x2="905" y2="815"/>
+		</g>
+
+		<g font-size="12.5" stroke-width="2">
+			<!-- 1 -->
+			<line x1="80" y1="95" x2="247" y2="95" stroke="#444" marker-end="url(#a2)"/>
+			<text x="90" y="88">1. 결제 문자 보냄</text>
+			<!-- 2 -->
+			<line x1="250" y1="130" x2="407" y2="130" stroke="#444" marker-end="url(#a2)"/>
+			<text x="258" y="123">2. 줄에 넣기 + 알람</text>
+			<!-- 3 -->
+			<line x1="250" y1="160" x2="83" y2="160" stroke="#888" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+			<text x="98" y="153" fill="#5b6370">3. "받았음" 바로 응답</text>
+			<!-- 4 self -->
+			<path d="M410,190 h45 v26 h-42" fill="none" stroke="#444" marker-end="url(#a2)"/>
+			<text x="462" y="200">4. 알람 → 줄 맨 앞부터,</text>
+			<text x="462" y="216">"처리 중" 표시</text>
+			<!-- 5 -->
+			<line x1="410" y1="250" x2="567" y2="250" stroke="#444" marker-end="url(#a2)"/>
+			<text x="418" y="243">5. 메시지 + 채팅방 상태</text>
+			<!-- 6 -->
+			<line x1="570" y1="285" x2="902" y2="285" stroke="var(--sheet)" marker-end="url(#a2)"/>
+			<text x="650" y="278" fill="var(--sheet)">6. 분류표 읽기 (분류 목록)</text>
+			<!-- 7 -->
+			<line x1="570" y1="320" x2="737" y2="320" stroke="var(--ai)" marker-end="url(#a2)"/>
+			<text x="578" y="313" fill="var(--ai)">7. 분류 고르기</text>
+			<text x="578" y="338" font-size="11.5" fill="#5b6370">(금액·날짜·가맹점은 규칙으로 먼저 뽑음)</text>
+			<!-- 8 -->
+			<line x1="570" y1="370" x2="413" y2="370" stroke="var(--core)" marker-end="url(#a2)"/>
+			<text x="420" y="363" fill="var(--core)">8. 확인 카드 + 초안 저장</text>
+			<!-- 9 -->
+			<line x1="410" y1="400" x2="83" y2="400" stroke="var(--tg)" marker-end="url(#a2)"/>
+			<text x="95" y="393" fill="#2a7fb0">9. 확인 카드 [✅ 기록] [고치기]</text>
+
+			<!-- 구분 -->
+			<rect x="20" y="425" width="950" height="34" rx="6" fill="#fffbe6" stroke="#e6c200"/>
+			<text x="495" y="447" text-anchor="middle" font-size="13" font-weight="600">🙋 사용자가 내용을 보고 ✅ 기록을 누름 (틀리면 "고치기"로 말로 고침)</text>
+
+			<!-- 10 -->
+			<line x1="80" y1="490" x2="567" y2="490" stroke="#444" marker-end="url(#a2)"/>
+			<text x="90" y="483">10. 버튼 신호 (1~5와 같은 길로 전달)</text>
+			<!-- 11 -->
+			<line x1="570" y1="525" x2="902" y2="525" stroke="var(--sheet)" marker-end="url(#a2)"/>
+			<text x="600" y="518" fill="var(--sheet)">11. 같은 날·같은 금액 있나? (중복 확인)</text>
+			<!-- 12 -->
+			<line x1="570" y1="565" x2="902" y2="565" stroke="var(--sheet)" marker-end="url(#a2)"/>
+			<text x="600" y="558" fill="var(--sheet)">12. 지출내역에 한 줄 추가</text>
+			<!-- 13 -->
+			<line x1="902" y1="600" x2="573" y2="600" stroke="var(--sheet)" stroke-dasharray="6 4" marker-end="url(#a2)"/>
+			<text x="600" y="593" fill="var(--sheet)">13. 지출내역 읽기 → 오늘 총지출 계산</text>
+			<!-- 14 -->
+			<line x1="570" y1="640" x2="902" y2="640" stroke="var(--sheet)" marker-end="url(#a2)"/>
+			<text x="600" y="633" fill="var(--sheet)">14. 일일 가계부 반영 (아래 4번 그림)</text>
+			<!-- 15 -->
+			<line x1="570" y1="680" x2="413" y2="680" stroke="var(--core)" marker-end="url(#a2)"/>
+			<text x="420" y="673" fill="var(--core)">15. 카드 정리, 사용 기록(D1), 답장</text>
+			<!-- 16 -->
+			<line x1="410" y1="715" x2="83" y2="715" stroke="var(--tg)" marker-end="url(#a2)"/>
+			<text x="95" y="708" fill="#2a7fb0">16. "기록했어요 ✅ 오늘 총지출 …"</text>
+			<!-- 17 -->
+			<path d="M410,745 h45 v26 h-42" fill="none" stroke="#444" marker-end="url(#a2)"/>
+			<text x="462" y="755">17. 줄에서 빼고</text>
+			<text x="462" y="771">다음 입력 처리</text>
+		</g>
+	</svg>
+	<p class="note">· 11번에서 비슷한 결제가 있으면 "같은 결제예요 / 다른 결제예요"를 먼저 묻습니다. · 11~13번에서 시트 오류가 나면 기록하지 않았다고 알리고 버튼을 다시 줍니다. · 4번의 "처리 중" 표시 덕분에, 처리 도중 서버가 재시작돼도 같은 결제를 두 번 기록하지 않고 확인을 부탁합니다.</p>
+	</div>
+
+	<!-- ───────────── 3. 추출 ───────────── -->
+	<h2>3. 보낸 내용에서 금액·날짜·분류를 뽑는 방법</h2>
+	<p class="sub">규칙으로 확실히 읽을 수 있는 건 규칙으로, 나머지만 AI에게 맡깁니다. 그래서 카드 문자는 빠르고 정확합니다.</p>
+	<div class="card">
+	<svg viewBox="0 0 1000 430" role="img" aria-label="추출 흐름도">
+		<defs>
+			<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6370"/></marker>
+		</defs>
+		<g font-size="13" text-anchor="middle">
+			<rect x="20" y="180" width="130" height="60" rx="10" fill="var(--tg-bg)" stroke="var(--tg)" stroke-width="2"/>
+			<text x="85" y="207" font-weight="700">보낸 내용</text><text x="85" y="226" font-size="12">글자 또는 사진</text>
+
+			<!-- 사진 -->
+			<polygon points="265,60 335,95 265,130 195,95" fill="#fff" stroke="#888" stroke-width="2"/>
+			<text x="265" y="100">사진?</text>
+			<rect x="400" y="65" width="230" height="60" rx="10" fill="var(--ai-bg)" stroke="var(--ai)" stroke-width="2"/>
+			<text x="515" y="91" font-weight="700">🤖 AI가 영수증 읽기</text><text x="515" y="110" font-size="12">날짜·금액·가게·품목·분류</text>
+
+			<!-- 카드 문자 -->
+			<polygon points="265,175 345,210 265,245 185,210" fill="#fff" stroke="#888" stroke-width="2"/>
+			<text x="265" y="207">카드 문자</text><text x="265" y="223">형식?</text>
+			<rect x="400" y="180" width="230" height="60" rx="10" fill="#fff" stroke="var(--core)" stroke-width="2"/>
+			<text x="515" y="204" font-weight="700">📏 규칙으로 읽기</text><text x="515" y="223" font-size="12">금액·날짜·시간·가맹점·카드·승인/취소</text>
+			<rect x="400" y="255" width="230" height="40" rx="10" fill="var(--ai-bg)" stroke="var(--ai)" stroke-width="2"/>
+			<text x="515" y="280" font-size="12.5">🤖 AI는 분류만 고름</text>
+
+			<!-- 금액 -->
+			<polygon points="265,305 335,340 265,375 195,340" fill="#fff" stroke="#888" stroke-width="2"/>
+			<text x="265" y="345">금액 있음?</text>
+			<rect x="400" y="315" width="230" height="50" rx="10" fill="var(--ai-bg)" stroke="var(--ai)" stroke-width="2"/>
+			<text x="515" y="345" font-weight="700">🤖 AI가 문장 전체 읽기</text>
+			<rect x="400" y="380" width="230" height="40" rx="10" fill="#f0f1f3" stroke="#aaa" stroke-width="1.5"/>
+			<text x="515" y="405" font-size="12.5">"지출이 아닌 것 같아요" 안내</text>
+
+			<!-- 결과 -->
+			<rect x="700" y="150" width="270" height="120" rx="10" fill="var(--core-bg)" stroke="var(--core)" stroke-width="2"/>
+			<text x="835" y="178" font-weight="700">지출 초안</text>
+			<text x="835" y="202" font-size="12">검사: 날짜·금액·분류가 맞는 값인지</text>
+			<text x="835" y="222" font-size="12">모르는 값이 있으면 → 하나씩 질문</text>
+			<text x="835" y="248" font-size="12.5" font-weight="700">→ 확인 카드</text>
+		</g>
+		<g stroke="#5b6370" stroke-width="2" fill="none" font-size="12">
+			<path d="M150,195 C170,150 180,110 195,96" marker-end="url(#a3)"/>
+			<line x1="335" y1="95" x2="397" y2="95" marker-end="url(#a3)"/>
+			<path d="M265,130 L265,172" marker-end="url(#a3)"/>
+			<line x1="345" y1="210" x2="397" y2="210" marker-end="url(#a3)"/>
+			<line x1="515" y1="240" x2="515" y2="253" marker-end="url(#a3)"/>
+			<path d="M265,245 L265,302" marker-end="url(#a3)"/>
+			<line x1="335" y1="340" x2="397" y2="340" marker-end="url(#a3)"/>
+			<path d="M265,375 C265,400 330,400 397,400" marker-end="url(#a3)"/>
+			<path d="M630,95 C670,95 680,160 698,180" marker-end="url(#a3)"/>
+			<path d="M630,275 C665,275 680,240 698,225" marker-end="url(#a3)"/>
+			<path d="M630,340 C670,340 690,280 710,272" marker-end="url(#a3)"/>
+		</g>
+		<g font-size="12" font-weight="600">
+			<text x="350" y="88" fill="var(--sheet)">예</text>
+			<text x="272" y="155" fill="#b3261e">아니요</text>
+			<text x="355" y="203" fill="var(--sheet)">예</text>
+			<text x="272" y="280" fill="#b3261e">아니요</text>
+			<text x="350" y="333" fill="var(--sheet)">예</text>
+			<text x="300" y="395" fill="#b3261e">아니요</text>
+		</g>
+	</svg>
+	<p class="note">AI가 응답을 못 하거나 이상한 값을 주면 한 번 더 시도하고, 그래도 안 되면 "다시 보내 주세요"라고 안내합니다. 카드 문자는 AI가 실패해도 분류만 "모름"으로 두고 물어봅니다.</p>
+	</div>
+
+	<!-- ───────────── 4. 출력 ───────────── -->
+	<h2>4. 지출내역 → 일일 가계부 변환</h2>
+	<p class="sub"><b>지출내역</b>은 입력 원본으로 그대로 두고, 보기 좋은 <b>일일 가계부</b> 형식은 <code>출력설정</code> 탭의 규칙으로 바꿔 씁니다. 가계부 양식이 바뀌면 코드를 고치지 않고 <code>출력설정</code>만 고치면 됩니다.</p>
+	<div class="card">
+	<svg viewBox="0 0 1000 360" role="img" aria-label="출력 변환도">
+		<defs>
+			<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5b6370"/></marker>
+		</defs>
+		<g font-size="12.5">
+			<!-- 입력들 -->
+			<rect x="20" y="20" width="270" height="110" rx="10" fill="var(--sheet-bg)" stroke="var(--sheet)" stroke-width="2"/>
+			<text x="35" y="45" font-weight="700" font-size="14">지출내역 (입력 원본)</text>
+			<text x="35" y="70">날짜 · 금액 · 가맹점 · 분류</text>
+			<text x="35" y="90">결제자 · 결제수단(카드 끝 4자리)</text>
+			<text x="35" y="110" fill="#5b6370">같이장부가 기록한 모든 지출</text>
+
+			<rect x="20" y="145" width="270" height="110" rx="10" fill="var(--sheet-bg)" stroke="var(--sheet)" stroke-width="2"/>
+			<text x="35" y="170" font-weight="700" font-size="14">출력설정 (규칙)</text>
+			<text x="35" y="193">[기본] 출력 탭 이름, 기타 분류</text>
+			<text x="35" y="212">[열 대응] 어느 열에 무엇을</text>
+			<text x="35" y="231">[사용자 대응] 웅이→남편, 별이→아내</text>
+			<text x="35" y="250">[결제수단 대응] 카드 → 이름</text>
+
+			<rect x="20" y="270" width="270" height="70" rx="10" fill="var(--sheet-bg)" stroke="var(--sheet)" stroke-width="2"/>
+			<text x="35" y="295" font-weight="700" font-size="14">분류표 B열 (가계부 분류)</text>
+			<text x="35" y="318">장보기→식비, 외식→외식/카페 …</text>
+
+			<!-- 변환 -->
+			<rect x="380" y="110" width="230" height="140" rx="12" fill="var(--core-bg)" stroke="var(--core)" stroke-width="2"/>
+			<text x="495" y="140" text-anchor="middle" font-weight="700" font-size="14">변환 (output.ts)</text>
+			<text x="495" y="165" text-anchor="middle">한 줄씩 출력 형식으로 바꿈</text>
+			<text x="495" y="185" text-anchor="middle">메모 칸에 "같이장부" 표시</text>
+			<text x="495" y="205" text-anchor="middle">수식 실행 방지 (safeText)</text>
+			<text x="495" y="230" text-anchor="middle" fill="#5b6370" font-size="12">기록 직후 자동 · /sync로 다시</text>
+
+			<!-- 출력 -->
+			<rect x="700" y="60" width="280" height="250" rx="10" fill="#fff" stroke="var(--sheet)" stroke-width="2.5"/>
+			<text x="840" y="88" text-anchor="middle" font-weight="700" font-size="14">일일 가계부 (출력)</text>
+			<rect x="715" y="102" width="250" height="44" rx="6" fill="#f0f1f3"/>
+			<text x="840" y="121" text-anchor="middle" font-size="12">대시보드·머리글 (부부가 만든 부분)</text>
+			<text x="840" y="138" text-anchor="middle" font-size="12" fill="#5b6370">건드리지 않음</text>
+			<rect x="715" y="156" width="250" height="30" rx="5" fill="var(--core-bg)" stroke="var(--core)"/>
+			<text x="840" y="176" text-anchor="middle" font-size="12">12/05 · 남편 · 식비 · … · 같이장부</text>
+			<rect x="715" y="191" width="250" height="30" rx="5" fill="#fff" stroke="#bbb"/>
+			<text x="840" y="211" text-anchor="middle" font-size="12">12/05 · 아내 · 직접 쓴 줄 (그대로)</text>
+			<rect x="715" y="226" width="250" height="30" rx="5" fill="var(--core-bg)" stroke="var(--core)"/>
+			<text x="840" y="246" text-anchor="middle" font-size="12">12/06 · 아내 · 외식/카페 · … · 같이장부</text>
+			<text x="840" y="280" text-anchor="middle" font-size="12">"같이장부" 줄만 지우고 다시 쓴 뒤</text>
+			<text x="840" y="298" text-anchor="middle" font-size="12">날짜순으로 정렬</text>
+		</g>
+		<g stroke="#5b6370" stroke-width="2" fill="none">
+			<path d="M290,75 C340,75 340,150 377,160" marker-end="url(#a4)"/>
+			<line x1="290" y1="190" x2="377" y2="185" marker-end="url(#a4)"/>
+			<path d="M290,305 C340,305 340,225 377,215" marker-end="url(#a4)"/>
+			<line x1="610" y1="180" x2="697" y2="180" marker-end="url(#a4)"/>
+		</g>
+	</svg>
+	<p class="note">· <code>출력설정</code> 탭이 없으면 변환을 하지 않습니다(지출내역에만 기록). · 반영에 실패해도 지출 기록은 이미 끝났으니, 안내만 하고 나중에 <code>/sync</code>로 다시 반영할 수 있습니다.</p>
+	</div>
+
+	<!-- ───────────── 5. 코드 지도 ───────────── -->
+	<h2>5. 코드 지도 (TypeScript)</h2>
+	<div class="card">
+	<table>
+		<tr><th>층</th><th>파일</th><th>하는 일</th></tr>
+		<tr><td>① 입구</td><td><code>src/index.ts</code>, <code>src/telegram.ts</code></td><td>webhook 받기, 비밀 토큰·허용 사용자 확인, 텔레그램 메시지 ↔ 같이장부 메시지 변환, 답장 보내기</td></tr>
+		<tr><td>② 채팅방 방</td><td><code>src/chat/ChatRoom.ts</code>, <code>src/chat/processor.ts</code></td><td>입력 줄·알람·순서대로 처리, 채팅방 상태 저장, 처리 중 재시작 대비</td></tr>
+		<tr><td>조립</td><td><code>src/app.ts</code>, <code>src/env.ts</code>, <code>src/config.ts</code></td><td>설정·비밀값을 읽어 본체에 AI·시트·사용 기록을 끼워 줌</td></tr>
+		<tr><td rowspan="5">③ 본체</td><td><code>core/agent.ts</code></td><td>대화 흐름: 명령, 추출 → 질문 → 확인 카드 → 기록·고치기·삭제</td></tr>
+		<tr><td><code>core/extractor.ts</code>, <code>core/cardParser.ts</code>, <code>core/models.ts</code></td><td>추출(규칙 + AI), 결과 검사</td></tr>
+		<tr><td><code>core/sheets.ts</code>, <code>core/google.ts</code>, <code>core/sheetRange.ts</code></td><td>구글 시트 읽기·쓰기 (서비스 계정 인증), 오류 안내</td></tr>
+		<tr><td><code>core/output.ts</code>, <code>core/outputSync.ts</code></td><td>일일 가계부 변환·반영, <code>/sync</code></td></tr>
+		<tr><td><code>core/onboarding.ts</code>, <code>core/chatData.ts</code>, <code>core/formatter.ts</code>, <code>core/usage.ts</code></td><td>시트 연결, 채팅방 상태, 안내 문구, 사용 기록·<code>/report</code></td></tr>
+		<tr><td>AI</td><td><code>core/llm/workersAi.ts</code>, <code>core/llm/factory.ts</code></td><td>Workers AI 호출 (모델은 설정으로 바꿀 수 있음)</td></tr>
+		<tr><td>테스트</td><td><code>test/</code> (198개)</td><td>가짜 텔레그램·가짜 시트·가짜 AI로 Workers 런타임에서 실행</td></tr>
+	</table>
+	<p class="note">본체(<code>src/core</code>)는 텔레그램을 모릅니다. 나중에 다른 메신저를 붙여도 본체는 그대로 쓸 수 있습니다.</p>
+	</div>
+
+	<!-- ───────────── 6. 안전장치 ───────────── -->
+	<h2>6. 안전장치</h2>
+	<div class="grid">
+		<div class="card"><h3>🔐 비밀값</h3><ul><li>봇 토큰·구글 키·사용자 목록은 Cloudflare 비밀값으로만 보관</li><li>webhook 비밀 토큰이 맞아야만 메시지를 받음</li><li>실행 기록에 요청 내용을 남기지 않음</li></ul></div>
+		<div class="card"><h3>👥 허용된 사람만</h3><ul><li>등록된 웅이·별이만 사용 가능</li><li>모르는 사람의 메시지는 무시하고 ID만 기록</li><li>설정이 잘못돼도 같은 메시지가 반복 전송되지 않음</li></ul></div>
+		<div class="card"><h3>📊 시트 보호</h3><ul><li>부부가 만든 탭은 수정·삭제하지 않음</li><li>일일 가계부는 "같이장부" 줄만 다시 씀</li><li>입력 글자가 수식으로 실행되지 않게 처리</li></ul></div>
+		<div class="card"><h3>🔁 틀리지 않게</h3><ul><li>항상 확인 후 기록, 비슷한 결제는 중복인지 물음</li><li>처리 도중 재시작돼도 두 번 기록하지 않음</li><li>누르지 않은 카드는 7일 뒤 정리</li></ul></div>
+	</div>
+
+	<footer>같이장부 · docs/architecture.html · 자세한 요구사항은 docs/requirements.md, 운영 방법은 docs/setup-cloudflare.md</footer>
+</main>
+</body>
+</html>
