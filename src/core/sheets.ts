@@ -216,6 +216,19 @@ export function parseAmountCell(text: string): number | null {
 	return Number(cleaned);
 }
 
+/** 읽어 둔 기록으로 그날의 총지출과 결제자별 합계를 계산 (FR-15). 시트를 다시 읽지 않음 */
+export function dailyTotalOf(records: LedgerRecord[], day: string): DailyTotal {
+	const todays = records.filter((r) => r.date === day);
+	const byPayer: Record<string, number> = {};
+	for (const r of todays) byPayer[r.payer] = (byPayer[r.payer] ?? 0) + r.amount;
+	return {
+		day,
+		total: todays.reduce((sum, r) => sum + r.amount, 0),
+		byPayer,
+		count: todays.length,
+	};
+}
+
 export class LedgerSheet {
 	constructor(
 		private readonly api: SheetsApi,
@@ -294,15 +307,7 @@ export class LedgerSheet {
 
 	/** 그날의 총지출과 결제자별 합계 (FR-15). 취소(음수)도 반영됩니다. */
 	async dailyTotal(day: string): Promise<DailyTotal> {
-		const todays = (await this.records()).filter((r) => r.date === day);
-		const byPayer: Record<string, number> = {};
-		for (const r of todays) byPayer[r.payer] = (byPayer[r.payer] ?? 0) + r.amount;
-		return {
-			day,
-			total: todays.reduce((sum, r) => sum + r.amount, 0),
-			byPayer,
-			count: todays.length,
-		};
+		return dailyTotalOf(await this.records(), day);
 	}
 
 	/** 같은 날짜·같은 금액의 기존 기록 (EX-06). 중복인지는 사용자가 정합니다. */

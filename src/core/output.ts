@@ -252,8 +252,11 @@ export class OutputSheet {
 		private readonly ledger: LedgerSheet,
 	) {}
 
-	/** 출력 탭을 지출내역 기준으로 다시 씁니다. `출력설정` 탭이 없으면 null (아무것도 안 함) */
-	async sync(): Promise<SyncResult | null> {
+	/**
+	 * 출력 탭을 지출내역 기준으로 다시 씁니다. `출력설정` 탭이 없으면 null (아무것도 안 함).
+	 * records: 방금 읽은 지출내역 기록이 있으면 넘겨서 다시 읽지 않게 함
+	 */
+	async sync(records?: LedgerRecord[]): Promise<SyncResult | null> {
 		const sheets = await this.api.listSheets(this.spreadsheetId);
 		if (!sheets.some((s) => s.title === OUTPUT_CONFIG_TAB)) return null;
 		const config = parseOutputConfig(
@@ -265,12 +268,12 @@ export class OutputSheet {
 				`시트에 '${config.tab}' 탭이 없어요 ('${OUTPUT_CONFIG_TAB}' 확인)`,
 			);
 
-		const [categoryMap, records, table] = await Promise.all([
+		const [categoryMap, ledgerRecords, table] = await Promise.all([
 			this.ledger.categoryMap(),
-			this.ledger.records(),
+			records ?? this.ledger.records(),
 			this.api.getValues(this.spreadsheetId, `${quote(config.tab)}!A1:ZZ`),
 		]);
-		const ordered = [...records].sort(
+		const ordered = [...ledgerRecords].sort(
 			(a, b) => a.date.localeCompare(b.date) || a.rowNumber - b.rowNumber,
 		);
 		const plan = planSync(

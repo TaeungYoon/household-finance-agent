@@ -7,7 +7,7 @@ import {
 	type QueuedMessage,
 } from "../src/chat/processor.ts";
 import type { LLMImage } from "../src/core/llm/base.ts";
-import { FakeLLM, loadSampleExpectations } from "../src/core/llm/fake.ts";
+import { FakeLLM, loadSampleExpectations } from "./fakeLlm.ts";
 import type { Reply } from "../src/core/types.ts";
 import { BYEOL, CHAT, Harness, photo, sample, WOONG } from "./harness.ts";
 
