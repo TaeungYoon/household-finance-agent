@@ -80,7 +80,7 @@ export function pressedLabel(
 	return undefined;
 }
 
-const COMMANDS = new Set(["start", "sheet", "report"]);
+const COMMANDS = new Set(["start", "sheet", "report", "sync"]);
 
 /** 메시지 → 줄에 넣을 입력. 처리할 수 없는 메시지면 이유(안내 문구)를 돌려줌 */
 export function toQueued(message: TgMessage): QueuedMessage | { notice: string } | null {
