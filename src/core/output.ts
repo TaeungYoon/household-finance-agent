@@ -9,6 +9,7 @@
  */
 import { SheetError, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
+import { colLetters, quote } from "./sheetRange.ts";
 import { type LedgerSheet, safeText } from "./sheets.ts";
 
 export const OUTPUT_CONFIG_TAB = "출력설정";
@@ -204,18 +205,6 @@ export function planSync(
 	};
 }
 
-const colLetters = (index: number) => {
-	let n = index + 1;
-	let s = "";
-	while (n > 0) {
-		const r = (n - 1) % 26;
-		s = String.fromCharCode(65 + r) + s;
-		n = Math.floor((n - 1) / 26);
-	}
-	return s;
-};
-const quote = (title: string) => `'${title.replace(/'/g, "''")}'`;
-
 /** 같은 줄에서 이어진 칸들을 한 범위로 묶음 */
 function toRanges(tab: string, writes: CellWrite[]) {
 	const sorted = [...writes].sort((a, b) => a.row - b.row || a.col - b.col);
@@ -246,6 +235,9 @@ export interface SyncResult {
 }
 
 export class OutputSheet {
+	/** 마지막으로 읽은 출력 탭 이름 (안내 문구용, 설정을 읽기 전이면 null) */
+	tab: string | null = null;
+
 	constructor(
 		private readonly api: SheetsApi,
 		private readonly spreadsheetId: string,
@@ -262,6 +254,7 @@ export class OutputSheet {
 		const config = parseOutputConfig(
 			await this.api.getValues(this.spreadsheetId, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`),
 		);
+		this.tab = config.tab;
 		const target = sheets.find((s) => s.title === config.tab);
 		if (!target)
 			throw new OutputConfigError(

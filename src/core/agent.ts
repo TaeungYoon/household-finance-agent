@@ -12,12 +12,13 @@
  *   → [기록] 누르면 중복 후보 확인 (EX-06) → 시트에 기록 → 오늘 총지출
  */
 import { parseAmountAnswer, parseDateAnswer } from "./answers.ts";
+import { type ChatData, dropDraft, type PendingDraft, pruneDrafts } from "./chatData.ts";
 import { parseCardMessage } from "./cardParser.ts";
 import { UNKNOWN_CATEGORY } from "./categories.ts";
 import { nowIn } from "./dates.ts";
 import { type Extractor, normalize } from "./extractor.ts";
 import * as fmt from "./formatter.ts";
-import { SheetError, type SheetsApi } from "./google.ts";
+import { SheetError, sheetFailure, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { LLMError } from "./llm/base.ts";
 import {
@@ -27,48 +28,14 @@ import {
 	parseDraft,
 	updateDraft,
 } from "./models.ts";
-import { OUTPUT_CONFIG_TAB, OutputSheet } from "./output.ts";
-import { dailyTotalOf, ensureTemplate, LedgerSheet, parseSheetId } from "./sheets.ts";
+import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
+import { syncAfterChange, syncCommand } from "./outputSync.ts";
+import { dailyTotalOf, LedgerSheet } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
 
-export interface ChatLink {
-	sheetId: string;
-	ledgerTab: string;
-	linkedBy: string;
-	linkedAt: string;
-}
-
-export interface PendingDraft {
-	draftId: string;
-	payer: string;
-	draft: ExpenseDraft;
-	categories: string[]; // 분류 버튼 번호 → 이름
-	duplicateChecked: boolean; // EX-06 질문에 "다른 결제예요"라고 답함
-	cancelTarget: LedgerRecord | null; // EX-05 지울 수 있는 원래 결제 기록
-	trace: DraftTrace | null; // 사용 기록용 (결제 내용 없음)
-	createdAt?: number; // 만든 시각(ms). 오래된 초안 정리용 (예전에 저장된 초안에는 없음)
-}
-
-/** 확인 대기 초안을 남겨 두는 기간. 지나면 정리하고, 그 카드의 버튼은 "만료된 요청" (EX-10) */
-export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** 채팅방 하나의 저장 상태 */
-export interface ChatData {
-	link: ChatLink | null;
-	awaitingSheetUrl: boolean;
-	awaitingCorrection: string | null; // 자유 수정 내용을 기다리는 초안 ID
-	awaitingField: [string, "amount" | "date" | "category"] | null; // 답을 기다리는 초안 ID와 값
-	drafts: Record<string, PendingDraft>;
-}
-
-export const emptyChat = (): ChatData => ({
-	link: null,
-	awaitingSheetUrl: false,
-	awaitingCorrection: null,
-	awaitingField: null,
-	drafts: {},
-});
+export type { ChatData, ChatLink, PendingDraft } from "./chatData.ts";
+export { DRAFT_TTL_MS, emptyChat } from "./chatData.ts";
 
 export interface AgentDeps {
 	allowedUsers: Record<string, string>; // "telegram:111" → "웅이"
@@ -79,12 +46,10 @@ export interface AgentDeps {
 	usage: UsageLog;
 	now?: () => Date;
 	newId?: () => string;
+	/** 예상하지 못한 오류 기록 (결제 내용은 넣지 않음) */
+	log?: (message: string) => void;
 }
 
-const ONBOARD_CHOICES: Choice[] = [
-	{ label: "📄 있어요, 연결할게요", action: "onboard:have" },
-	{ label: "✨ 없어요, 새로 만들래요", action: "onboard:new" },
-];
 const ASK_ORDER = ["amount", "date", "category"] as const;
 
 export class Agent {
@@ -113,16 +78,20 @@ export class Agent {
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
 		const payer = this.deps.allowedUsers[msg.userKey];
 		if (!payer) return []; // 허용되지 않은 사용자는 무시 (FR-17)
-		this.pruneDrafts(data);
+		pruneDrafts(data, this.now().getTime());
 
-		if (msg.command === "start") return [this.welcome(data)];
-		if (msg.command === "sheet") return [this.sheetInfo(data)];
+		if (msg.command === "start") return [welcome(data)];
+		if (msg.command === "sheet") return [sheetInfo(data)];
 		if (msg.command === "report") return [await this.report()];
-		if (msg.command === "sync") return [await this.syncCommand(data)];
+		if (msg.command === "sync")
+			return [data.link ? await syncCommand(this.deps.sheetsApi, this.sheet(data)) : welcome(data)];
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 
-		if (data.awaitingSheetUrl) return [await this.linkSheet(msg, payer, data)];
-		if (!data.link) return [this.welcome(data)]; // 시트가 없으면 첫 메시지에 온보딩 (FR-01)
+		if (data.awaitingSheetUrl)
+			return [
+				await linkSheet(msg.text, data, { payer, stamp: this.clock().stamp }, this.deps.sheetsApi),
+			];
+		if (!data.link) return [welcome(data)]; // 시트가 없으면 첫 메시지에 온보딩 (FR-01)
 
 		const isNewExpense =
 			msg.image != null ||
@@ -136,18 +105,6 @@ export class Agent {
 		return [await this.extract(msg, payer, data)];
 	}
 
-	/** 오래된 확인 대기 초안을 저장소에서 지웁니다 (누르지 않고 둔 카드가 쌓이지 않게) */
-	private pruneDrafts(data: ChatData): void {
-		const now = this.now().getTime();
-		for (const [id, pending] of Object.entries(data.drafts)) {
-			pending.createdAt ??= now; // 예전에 저장된 초안은 지금부터 계산
-			if (now - pending.createdAt <= DRAFT_TTL_MS) continue;
-			delete data.drafts[id];
-			if (data.awaitingCorrection === id) data.awaitingCorrection = null;
-			if (data.awaitingField?.[0] === id) data.awaitingField = null;
-		}
-	}
-
 	/** 처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). busy: 앞의 입력을 처리 중인지 */
 	progressText(msg: IncomingMessage, data: ChatData, busy: boolean): string | null {
 		if (!this.deps.allowedUsers[msg.userKey]) return null; // 허용되지 않은 사용자에게는 아무것도 보내지 않음
@@ -158,81 +115,9 @@ export class Agent {
 		return null;
 	}
 
-	// ── 온보딩 (FR-01~06) ────────────────────────────────────────
-	private welcome(data: ChatData): Reply {
-		data.awaitingSheetUrl = false;
-		return { text: fmt.WELCOME, choices: ONBOARD_CHOICES };
-	}
-
-	private sheetInfo(data: ChatData): Reply {
-		if (!data.link) return this.welcome(data);
-		return {
-			text: `지금 연결된 가계부예요: https://docs.google.com/spreadsheets/d/${data.link.sheetId}/edit\n(기록 탭: ${data.link.ledgerTab})`,
-			choices: [{ label: "🔄 다른 시트로 바꾸기", action: "onboard:relink" }],
-		};
-	}
-
-	private startLinking(data: ChatData, newSheet: boolean): Reply {
-		data.awaitingSheetUrl = true;
-		const preview = newSheet ? fmt.templatePreview() + "\n\n" : "";
-		return { text: preview + fmt.shareSteps(this.deps.serviceEmail, newSheet) };
-	}
-
-	private async linkSheet(msg: IncomingMessage, payer: string, data: ChatData): Promise<Reply> {
-		if (!msg.text)
-			return {
-				text: "시트 주소를 글로 붙여 넣어 주세요. (https://docs.google.com/spreadsheets/d/…)",
-			};
-		try {
-			const sheetId = parseSheetId(msg.text);
-			const result = await ensureTemplate(this.deps.sheetsApi, sheetId);
-			data.link = {
-				sheetId,
-				ledgerTab: result.ledgerTab,
-				linkedBy: payer,
-				linkedAt: this.clock().stamp,
-			};
-		} catch (error) {
-			if (error instanceof SheetError) return { text: error.message }; // EX-07: 안내하고 다시 기다림
-			throw error;
-		}
-		data.awaitingSheetUrl = false;
-		return { text: fmt.linkedText(data.link.ledgerTab) };
-	}
-
-	/** 출력 탭(예: 일일 가계부)을 지출내역 기준으로 다시 씀 (D1). 실패해도 기록은 그대로라 안내 문구만 돌려줌 */
-	private async syncOutput(data: ChatData, records?: LedgerRecord[]): Promise<string> {
-		if (!data.link) return "";
-		try {
-			await new OutputSheet(this.deps.sheetsApi, data.link.sheetId, this.sheet(data)).sync(records);
-			return "";
-		} catch (error) {
-			if (!(error instanceof SheetError)) console.log(`출력 반영 실패: ${String(error)}`);
-			const why = error instanceof SheetError ? error.message : "알 수 없는 오류";
-			return `\n⚠️ 일일 가계부 반영은 실패했어요 (${why}). 지출내역에는 기록됐어요. /sync 로 다시 해 주세요`;
-		}
-	}
-
-	private async syncCommand(data: ChatData): Promise<Reply> {
-		if (!data.link) return this.welcome(data);
-		try {
-			const result = await new OutputSheet(
-				this.deps.sheetsApi,
-				data.link.sheetId,
-				this.sheet(data),
-			).sync();
-			if (!result)
-				return {
-					text: `'${OUTPUT_CONFIG_TAB}' 탭이 없어서 지출내역에만 기록하고 있어요. 출력 가계부를 쓰려면 '${OUTPUT_CONFIG_TAB}' 탭을 만들어 주세요`,
-				};
-			const cleared = result.cleared ? ` (지워진 기록 ${result.cleared}줄 정리)` : "";
-			return {
-				text: `'${result.tab}' 탭에 지출내역 ${result.written}건을 다시 반영했어요 ✅${cleared}`,
-			};
-		} catch (error) {
-			if (error instanceof SheetError) return { text: `⚠️ ${error.message}` };
-			throw error;
-		}
+	/** 기록·삭제 뒤 출력 가계부 반영 (D1). 실패해도 기록은 그대로, 안내 문구만 돌려줌 */
+	private syncOutput(data: ChatData, records: LedgerRecord[]): Promise<string> {
+		return syncAfterChange(this.deps.sheetsApi, this.sheet(data), records, this.deps.log);
 	}
 
 	private async report(): Promise<Reply> {
@@ -247,8 +132,7 @@ export class Agent {
 		try {
 			categories = await this.sheet(data).categories();
 		} catch (error) {
-			if (error instanceof SheetError) return { text: error.message };
-			throw error;
+			return { text: sheetFailure(error).message };
 		}
 		let source: DraftTrace["source"] = msg.image ? "receipt" : "text";
 		const startedAt = new Date(clock.ms).toISOString();
@@ -315,11 +199,8 @@ export class Agent {
 	}
 
 	private async finish(data: ChatData, chat: string, draftId: string, outcome: string) {
-		const pending = data.drafts[draftId];
+		const pending = dropDraft(data, draftId);
 		if (!pending) return;
-		delete data.drafts[draftId];
-		if (data.awaitingCorrection === draftId) data.awaitingCorrection = null;
-		if (data.awaitingField?.[0] === draftId) data.awaitingField = null;
 		if (pending.trace) {
 			const c = this.clock();
 			await this.deps.usage.write(
@@ -402,8 +283,8 @@ export class Agent {
 		try {
 			records = await this.sheet(data).records();
 		} catch (error) {
-			if (error instanceof SheetError) return null;
-			throw error;
+			sheetFailure(error); // 원래 기록을 못 찾아도 마이너스 기록은 할 수 있음
+			return null;
 		}
 		const merchant = (d.merchant ?? "").replace(/\s/g, "");
 		const candidates = records.filter(
@@ -482,7 +363,7 @@ export class Agent {
 	// ── 버튼 ─────────────────────────────────────────────────────
 	private async onAction(msg: IncomingMessage, payer: string, data: ChatData): Promise<Reply> {
 		const [kind, draftId = "", extra = ""] = (msg.action ?? "").split(":");
-		if (kind === "onboard") return this.startLinking(data, draftId === "new");
+		if (kind === "onboard") return startLinking(data, draftId === "new", this.deps.serviceEmail);
 
 		const pending = data.drafts[draftId];
 		if (!pending) return { text: fmt.EXPIRED }; // EX-10
@@ -561,9 +442,8 @@ export class Agent {
 			records = await sheet.records(); // 한 번 읽어 오늘 합계와 출력 반영에 같이 씀
 			total = dailyTotalOf(records, clock.date);
 		} catch (error) {
-			if (!(error instanceof SheetError)) throw error;
 			return {
-				text: `${error.message}\n(아직 기록하지 않았어요. 다시 눌러 주세요)`,
+				text: `${sheetFailure(error).message}\n(아직 기록하지 않았어요. 다시 눌러 주세요)`,
 				choices: [{ label: "✅ 기록", action: `confirm:${pending.draftId}` }],
 			};
 		}
@@ -590,8 +470,7 @@ export class Agent {
 			records = await sheet.records();
 			total = dailyTotalOf(records, today);
 		} catch (error) {
-			if (error instanceof SheetError) return { text: error.message };
-			throw error;
+			return { text: sheetFailure(error).message };
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "deleted_original");
 		const outputNote = await this.syncOutput(data, records);

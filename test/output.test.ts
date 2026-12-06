@@ -233,6 +233,7 @@ describe("대화 흐름", () => {
 		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
 		expect(done.text).toContain("기록했어요");
 		expect(done.text).toContain("일일 가계부 반영은 실패");
+		expect(done.text).toContain("/sync");
 		expect(h.ledgerRows()).toHaveLength(1);
 	});
 	it("/sync: 결과 안내, 출력설정 없으면 설명", async () => {

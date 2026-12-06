@@ -125,11 +125,34 @@ export function shareSteps(serviceEmail: string, newSheet: boolean): string {
 	return `${first}2) [공유] → ${serviceEmail} 을(를) '편집자'로 추가해 주세요\n3) 시트 주소를 여기에 붙여 넣어 주세요`;
 }
 
+export const ASK_SHEET_URL =
+	"시트 주소를 글로 붙여 넣어 주세요. (https://docs.google.com/spreadsheets/d/…)";
+
+export function sheetInfoText(sheetId: string, ledgerTab: string): string {
+	return `지금 연결된 가계부예요: https://docs.google.com/spreadsheets/d/${sheetId}/edit
+(기록 탭: ${ledgerTab})`;
+}
+
 export function linkedText(ledgerTab: string): string {
 	let text = "✅ 가계부 준비 완료! 이제 결제 문자나 영수증 사진을 보내주세요.";
 	if (ledgerTab !== "지출내역")
 		text += `\n(기존 '지출내역' 탭은 그대로 두고 '${ledgerTab}' 탭에 기록할게요)`;
 	return text;
+}
+
+// ── 출력 가계부 (D1, FR-22) ────────────────────────────────────────
+/** 기록·삭제 뒤 출력 반영 실패 (기록은 됨). tab: 출력 탭 이름 (설정을 읽기 전에 실패하면 null) */
+export function outputSyncFailed(tab: string | null, why: string): string {
+	return `⚠️ ${tab ?? "출력 가계부"} 반영은 실패했어요 (${why}). 지출내역에는 기록됐어요. /sync 로 다시 해 주세요`;
+}
+
+export function outputNotConfigured(configTab: string): string {
+	return `'${configTab}' 탭이 없어서 지출내역에만 기록하고 있어요. 출력 가계부를 쓰려면 '${configTab}' 탭을 만들어 주세요`;
+}
+
+export function outputSynced(tab: string, written: number, cleared: number): string {
+	const note = cleared ? ` (지워진 기록 ${cleared}줄 정리)` : "";
+	return `'${tab}' 탭에 지출내역 ${written}건을 다시 반영했어요 ✅${note}`;
 }
 
 export const NOT_EXPENSE = "지출 내역이 아닌 것 같아요. 결제 문자나 영수증 사진을 보내주세요 🙂";
