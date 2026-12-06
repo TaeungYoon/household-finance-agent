@@ -1,0 +1,130 @@
+/** 채팅방 처리기: 줄 세우기, 처리 중 안내, 진행 메시지 교체, 상태 저장 (FR-16, FR-21, NFR-07) */
+import { describe, expect, it } from "vite-plus/test";
+import {
+	type Channel,
+	ChatProcessor,
+	type KeyValue,
+	type QueuedMessage,
+} from "../src/chat/processor.ts";
+import type { LLMImage } from "../src/core/llm/base.ts";
+import { FakeLLM, loadSampleExpectations } from "../src/core/llm/fake.ts";
+import type { Reply } from "../src/core/types.ts";
+import { BYEOL, CHAT, Harness, photo, sample, WOONG } from "./harness.ts";
+
+class FakeChannel implements Channel {
+	sent: { ref: string; text: string; choices?: string[] }[] = [];
+	edits: { ref: string; text: string }[] = [];
+	private n = 0;
+	async send(_chat: string, reply: Reply) {
+		const ref = `m${++this.n}`;
+		this.sent.push({ ref, text: reply.text, choices: reply.choices?.map((c) => c.label) });
+		return ref;
+	}
+	async edit(_chat: string, ref: string, reply: Reply) {
+		this.edits.push({ ref, text: reply.text });
+		const msg = this.sent.find((m) => m.ref === ref);
+		if (msg) msg.text = reply.text;
+		return Boolean(msg);
+	}
+	async loadImage(ref: string): Promise<LLMImage> {
+		return photo(ref);
+	}
+}
+
+class MemoryKV implements KeyValue {
+	map = new Map<string, unknown>();
+	async get<T>(key: string) {
+		return structuredClone(this.map.get(key)) as T | undefined;
+	}
+	async put<T>(key: string, value: T) {
+		this.map.set(key, structuredClone(value));
+	}
+}
+
+async function setup(delayMs = 0) {
+	const h = await Harness.create(new FakeLLM(await loadSampleExpectations(), delayMs));
+	const channel = new FakeChannel();
+	const kv = new MemoryKV();
+	const processor = new ChatProcessor(h.agent, channel, kv, { progressEveryMs: 40 });
+	const run = async (item: Omit<QueuedMessage, "chatKey" | "userKey">, user = WOONG) => {
+		await processor.receive({ chatKey: CHAT, userKey: user, ...item });
+		await processor.drain();
+	};
+	// 시트 연결
+	await run({ command: "start" });
+	await run({ action: "onboard:new" });
+	await run({
+		text: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
+	});
+	channel.sent = [];
+	return { h, channel, kv, processor, run };
+}
+
+describe("채팅방 처리기", () => {
+	it("카드 문자: 확인 카드를 보내고 상태를 저장 (재시작 후에도 버튼 동작)", async () => {
+		const { h, channel, kv, run } = await setup();
+		await run({ text: sample("card_mcdonalds.txt") });
+		expect(channel.sent.at(-1)!.text).toContain("이렇게 기록할까요");
+		const stored = (await kv.get<{ drafts: Record<string, unknown> }>("chat"))!;
+		expect(Object.keys(stored.drafts)).toEqual(["d1"]);
+
+		// 처리기를 새로 만들어도(재시작) 저장된 초안으로 기록됨
+		const fresh = new ChatProcessor(h.agent, channel, kv);
+		await fresh.receive({ chatKey: CHAT, userKey: WOONG, action: "confirm:d1" });
+		await fresh.drain();
+		expect(channel.sent.at(-1)!.text).toContain("기록했어요 ✅");
+	});
+
+	it("영수증: '읽는 중'을 먼저 보내고, 결과로 바꾸며, 오래 걸리면 갱신 (FR-16)", async () => {
+		const { channel, run } = await setup(120);
+		await run({ imageRef: "receipt_happy_mart.png" }, BYEOL);
+		expect(channel.sent).toHaveLength(1); // 진행 메시지 하나가 결과로 바뀜
+		expect(channel.edits.some((e) => e.text.includes("⏱ 아직 읽고 있어요"))).toBe(true);
+		expect(channel.sent[0].text).toContain("이렇게 기록할까요");
+		expect(channel.sent[0].text).toContain("행복마트");
+	});
+
+	it("처리 중에 들어온 입력은 순서 안내 후 차례대로 (FR-21)", async () => {
+		const { channel, processor } = await setup(50);
+		await processor.receive({ chatKey: CHAT, userKey: WOONG, imageRef: "receipt_happy_mart.png" });
+		await processor.receive({ chatKey: CHAT, userKey: BYEOL, text: sample("card_mcdonalds.txt") });
+		expect(channel.sent.map((m) => m.text)).toEqual([
+			"🧾 영수증 읽는 중이에요… (10초쯤 걸려요)",
+			"⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.",
+		]);
+		await processor.drain();
+		expect(channel.sent[0].text).toContain("행복마트"); // 첫 번째 결과가 영수증
+		expect(channel.sent[1].text).toContain("맥도날드"); // 두 번째 결과가 카드 문자
+	});
+
+	it("허용되지 않은 사용자는 안내도 답도 없음", async () => {
+		const { channel, run } = await setup();
+		await run({ text: sample("card_mcdonalds.txt") }, "telegram:999");
+		expect(channel.sent).toEqual([]);
+	});
+
+	it("예상하지 못한 오류는 안내하고 다음 입력은 계속 처리", async () => {
+		const { h, channel, kv } = await setup();
+		const logs: string[] = [];
+		const broken = new ChatProcessor(
+			h.agent,
+			{
+				...channel,
+				send: channel.send.bind(channel),
+				edit: channel.edit.bind(channel),
+				loadImage: async () => {
+					throw new Error("사진 받기 실패");
+				},
+			},
+			kv,
+			{ log: (m) => logs.push(m) },
+		);
+		await broken.receive({ chatKey: CHAT, userKey: WOONG, imageRef: "x" });
+		await broken.receive({ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt") });
+		await broken.drain();
+		expect(channel.sent.map((m) => m.text).join("\n")).toContain("처리하다가 문제가 생겼어요");
+		expect(channel.sent.at(-1)!.text).toContain("맥도날드");
+		expect(logs[0]).toContain("사진 받기 실패");
+		expect(await kv.get("queue")).toEqual([]);
+	});
+});
