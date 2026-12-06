@@ -189,6 +189,29 @@ describe("기록·합계 (FR-14, FR-15)", () => {
 	});
 });
 
+describe("날짜 일련번호 (서식 없는 줄)", () => {
+	it("시트 날짜 일련번호도 날짜로 읽음: 46362 = 2026-12-06", async () => {
+		const api = new FakeSheetsApi({
+			[LEDGER_TAB]: [
+				[...LEDGER_COLUMNS],
+				["46362", "웅이", "카드", "가게", "외식", "11900", "", "46362.71944", "웅이"],
+				["46362", "별이", "현금", "가게", "장보기", "15970", "", "46362.72083", "별이"],
+				["12345", "메모 아님", "", "", "", "1000"], // 범위 밖 숫자는 날짜로 보지 않음
+			],
+		});
+		const total = await new LedgerSheet(api, ID).dailyTotal("2026-12-06");
+		expect(total).toEqual({ day: "2026-12-06", total: 27870, byPayer: { 웅이: 11900, 별이: 15970 }, count: 2 });
+	});
+	it("기존 지출내역 탭을 다시 연결하면 날짜·금액 표시 형식을 다시 적용", async () => {
+		const api = new FakeSheetsApi({ [LEDGER_TAB]: [[...LEDGER_COLUMNS]] });
+		await ensureTemplate(api, ID);
+		const json = JSON.stringify(api.requests);
+		expect(json).toContain('"pattern":"yyyy-mm-dd"');
+		expect(json).toContain('"pattern":"#,##0"');
+		expect(json).not.toContain("setDataValidation"); // 형식만, 드롭다운 등은 건드리지 않음
+	});
+});
+
 describe("중복 후보·삭제 (EX-05, EX-06)", () => {
 	it("같은 날짜·같은 금액이면 가맹점이 달라도 후보", async () => {
 		const { sheet } = await linked();

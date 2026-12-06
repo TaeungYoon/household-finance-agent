@@ -11,6 +11,7 @@ export const DEFAULT_CATEGORIES = [
 	"의료",
 	"경조사",
 	"도서 및 음반",
+	"의복",
 	"기타",
 ] as const;
 
