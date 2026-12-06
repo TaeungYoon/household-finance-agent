@@ -9,6 +9,7 @@ import { DEFAULT_CATEGORIES, resolveCategories } from "./categories.ts";
 import { InvalidSheetUrl, SheetError, type SheetsApi } from "./google.ts";
 import type { DailyTotal, LedgerRecord } from "./ledger.ts";
 import { LEDGER_COLUMNS, type LedgerRow, ledgerRowValues } from "./models.ts";
+import { quote } from "./sheetRange.ts";
 
 export const LEDGER_TAB = "지출내역";
 export const ALT_LEDGER_TAB = "같이장부"; // 기존 `지출내역` 탭 형식이 다를 때 대신 쓰는 탭 (FR-05)
@@ -16,8 +17,6 @@ export const CATEGORY_TAB = "분류표";
 export const CATEGORY_HEADER = "분류";
 
 export class SheetTemplateConflict extends SheetError {}
-
-const quote = (title: string) => `'${title.replace(/'/g, "''")}'`;
 
 /** 시트 주소나 ID에서 시트 ID를 뽑습니다 (FR-03). */
 export function parseSheetId(urlOrId: string): string {

@@ -17,5 +17,6 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		extractor: new Extractor(llm, { textLlm }),
 		sheetsApi: new GoogleSheetsApi(account),
 		usage: new D1UsageLog(env.USAGE_DB),
+		log: (message) => console.error(message),
 	});
 }

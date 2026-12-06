@@ -1,14 +1,12 @@
 /** 테스트용 가짜 Google Sheets API (메모리 안의 표). 실제 API처럼 범위 문자열을 해석합니다. */
 import type { SheetsApi } from "../src/core/google.ts";
+import { colIndex } from "../src/core/sheetRange.ts";
 
 interface Tab {
 	title: string;
 	sheetId: number;
 	grid: string[][];
 }
-
-const colIndex = (letters: string) =>
-	[...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
 
 function parseRange(range: string): {
 	title: string;

@@ -8,6 +8,12 @@
  */
 
 export class SheetError extends Error {}
+
+/** catch에서 시트 오류만 받아 안내에 쓰고, 그 밖의 오류(버그)는 그대로 다시 던집니다 */
+export function sheetFailure(error: unknown): SheetError {
+	if (error instanceof SheetError) return error;
+	throw error;
+}
 export class InvalidSheetUrl extends SheetError {}
 /** 공유가 안 되어 있거나 없는 시트 (EX-07) */
 export class SheetAccessDenied extends SheetError {}
