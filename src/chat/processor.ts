@@ -5,17 +5,22 @@
  * - drain(): 줄의 입력을 순서대로 처리합니다. 오래 걸리면 "읽는 중" 메시지를 30초마다 갱신하고,
  *   결과가 나오면 그 메시지를 결과로 바꿉니다.
  * - 채팅방 상태(ChatData)는 입력 하나를 처리할 때마다 저장합니다 (재시작해도 남음, NFR-07).
+ * - 처리를 시작할 때 줄의 입력에 "시작함" 표시를 남깁니다. 처리 도중 객체가 재시작되어 같은 입력이 다시
+ *   오면, 시트에 이미 기록됐을 수 있으므로 다시 처리하지 않고 확인을 부탁합니다 (중복 기록 방지).
  *
  * 창구(텔레그램)와 저장소(Durable Object storage)는 인터페이스로 받아서 테스트에서 가짜로 바꿔 끼웁니다.
  */
 import { type Agent, type ChatData, emptyChat } from "../core/agent.ts";
 import type { LLMImage } from "../core/llm/base.ts";
+import * as fmt from "../core/formatter.ts";
 import type { IncomingMessage, Reply } from "../core/types.ts";
 
 /** 줄에 넣는 입력. 사진은 크기가 커서 저장하지 않고, 창구의 파일 참조만 저장합니다. */
 export type QueuedMessage = Omit<IncomingMessage, "image"> & {
 	imageRef?: string;
 	progressRef?: string;
+	/** 처리를 시작함 (처리 도중 재시작되면 남아 있음) */
+	started?: boolean;
 };
 
 export interface Channel {
@@ -76,7 +81,14 @@ export class ChatProcessor {
 				const queue = (await this.storage.get<QueuedMessage[]>(QUEUE)) ?? [];
 				const item = queue[0];
 				if (!item) break;
-				await this.process(item);
+				if (item.started) {
+					// 지난번 처리 도중 멈춤: 이미 기록됐을 수 있어 다시 처리하지 않음
+					this.options.log?.("처리 도중 멈춘 입력을 다시 처리하지 않고 건너뜀");
+					await this.reply(item, [{ text: fmt.INTERRUPTED }]);
+				} else {
+					await this.storage.put(QUEUE, [{ ...item, started: true }, ...queue.slice(1)]);
+					await this.process(item);
+				}
 				const rest = ((await this.storage.get<QueuedMessage[]>(QUEUE)) ?? []).slice(1); // 처리 중 들어온 입력 유지
 				await this.storage.put(QUEUE, rest);
 			}
@@ -100,7 +112,7 @@ export class ChatProcessor {
 		let replies: Reply[];
 		await this.channel.typing?.(item.chatKey);
 		try {
-			const { imageRef: _imageRef, progressRef: _progressRef, ...rest } = item;
+			const { imageRef: _imageRef, progressRef: _progressRef, started: _started, ...rest } = item;
 			const message: IncomingMessage = { ...rest };
 			if (item.imageRef) message.image = await this.channel.loadImage(item.imageRef);
 			const chat = await this.loadChat();
@@ -115,6 +127,11 @@ export class ChatProcessor {
 		} finally {
 			if (timer) clearInterval(timer);
 		}
+		await this.reply(item, replies);
+	}
+
+	/** 답장 보내기. 첫 답장은 "읽는 중" 메시지가 있으면 그 메시지를 바꿈 */
+	private async reply(item: QueuedMessage, replies: Reply[]): Promise<void> {
 		for (const [index, reply] of replies.entries()) {
 			if (
 				index === 0 &&

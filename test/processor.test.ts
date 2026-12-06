@@ -127,4 +127,45 @@ describe("채팅방 처리기", () => {
 		expect(logs[0]).toContain("사진 받기 실패");
 		expect(await kv.get("queue")).toEqual([]);
 	});
+
+	it("처리 도중 재시작된 입력은 다시 처리하지 않고 확인을 부탁함 (중복 기록 방지, R3)", async () => {
+		const { h, channel, kv, run } = await setup();
+		await run({ text: sample("card_mcdonalds.txt") });
+		// [기록] 버튼을 처리하던 중 객체가 멈춘 상황: 줄 맨 앞에 "시작함" 표시가 남아 있음
+		await kv.put("queue", [
+			{ chatKey: CHAT, userKey: WOONG, action: "confirm:d1", started: true },
+			{ chatKey: CHAT, userKey: WOONG, text: "오늘 저녁 뭐 먹지?" },
+		]);
+		const logs: string[] = [];
+		const restarted = new ChatProcessor(h.agent, channel, kv, { log: (m) => logs.push(m) });
+		await restarted.drain();
+		expect(channel.sent.at(-2)!.text).toContain("처리하다가 중단됐어요");
+		expect(channel.sent.at(-1)!.text).toContain("지출 내역이 아닌 것 같아요"); // 다음 입력은 계속
+		expect(h.ledgerRows()).toHaveLength(0); // 다시 기록하지 않음
+		expect(logs[0]).toContain("건너뜀");
+		expect(await kv.get("queue")).toEqual([]);
+	});
+
+	it("처리를 시작하면 줄 맨 앞 입력에 표시를 남김", async () => {
+		const { h, channel, kv } = await setup();
+		let seen: unknown;
+		const spy = new ChatProcessor(
+			h.agent,
+			{
+				...channel,
+				send: async (chat, reply) => {
+					seen ??= await kv.get("queue");
+					return channel.send(chat, reply);
+				},
+				edit: channel.edit.bind(channel),
+				loadImage: channel.loadImage.bind(channel),
+			},
+			kv,
+		);
+		await spy.receive({ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt") });
+		await spy.drain();
+		expect(seen).toEqual([
+			{ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt"), started: true },
+		]);
+	});
 });

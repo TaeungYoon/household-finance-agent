@@ -43,14 +43,15 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 |---|---|---|---|
 | D1 | 출력 가계부 변환 (`지출내역` → `일일 가계부`, FR-22) | ✅ 배포 (실사용 확인 대기) | `출력설정` 탭 규칙 + `분류표` B열 대응, 같이장부 줄만 다시 쓰기, `/sync`. vitest 187개. PR #17, 운영 시트에 `출력설정`·`분류표` B열 적용(12/6). 다음 카드 결제 때 자동 반영 확인 |
 | R1 | 리팩토링 1: 오래된 확인 카드 정리(7일), 가짜 LLM을 테스트로 옮김, 기록 때 시트 읽기 줄이기 | ✅ 완료 (PR #18, 배포) | 배포본 gzip 약 110KB → 75KB(샘플 사진 제외), 기록 1건에 지출내역 읽기 3번 → 2번. vitest 192개. 남은 R2·R3는 아래 표 |
-| R2 | 리팩토링 2: 구조 정리(동작 변화 없음) | 🔄 리뷰 대기 | `agent.ts` 650→519줄: 채팅방 상태 `chatData.ts`, 온보딩 `onboarding.ts`, 출력 반영 `outputSync.ts`로 분리. 시트 오류 도우미 `sheetFailure`, 범위 도우미 `sheetRange.ts`, core의 console 제거(주입 log), 출력 실패 문구에 실제 출력 탭 이름. vitest 195개 |
+| R2 | 리팩토링 2: 구조 정리(동작 변화 없음) | ✅ 완료 (PR #19) | `agent.ts` 650→519줄: 채팅방 상태 `chatData.ts`, 온보딩 `onboarding.ts`, 출력 반영 `outputSync.ts`로 분리. 시트 오류 도우미 `sheetFailure`, 범위 도우미 `sheetRange.ts`, core의 console 제거(주입 log), 출력 실패 문구에 실제 출력 탭 이름. vitest 195개 |
+| R3 | 리팩토링 3: 오류 상황 보강 | 🔄 리뷰 대기 | 처리 도중 재시작된 입력은 다시 처리하지 않고 확인 요청(중복 기록 방지), `ALLOWED_USERS` 설정 오류 때 webhook 200(재전송 반복 방지, 실행 기록에 남김), Durable Object 연결 타입(`DurableObjectNamespace<ChatRoom>`). vitest 198개 |
 
 
 ### 리팩토링 남은 단계 (2026-12-06 구조 점검)
 | 단계 | 내용 | 동작 변화 |
 |---|---|---|
 | ~~R2~~ | (진행함 — 위 표) `agent.ts` 나누기(명령·온보딩 / 기록·삭제·출력 반영), 반복되는 시트 오류 처리 도우미, `quote()`·열 문자 변환 중복 정리, core의 `console.log`를 주입받는 log로, 출력 실패 문구에 실제 출력 탭 이름 사용 | 없음 |
-| R3 | Durable Object 연결 타입(`as unknown` 제거), `ALLOWED_USERS` 설정 오류 때 webhook 500 반복 방지, 처리 중 재시작될 때 같은 입력 중복 기록 방지 | 오류 상황만 |
+| ~~R3~~ | (진행함 — 위 표) Durable Object 연결 타입(`as unknown` 제거), `ALLOWED_USERS` 설정 오류 때 webhook 500 반복 방지, 처리 중 재시작될 때 같은 입력 중복 기록 방지 | 오류 상황만 |
 
 ## 나중에 결정할 것 (2026-12-06 기록)
 | # | 항목 | 내용 | 선택지 |

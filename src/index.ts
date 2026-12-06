@@ -5,7 +5,7 @@
  */
 import { ChatRoom } from "./chat/ChatRoom.ts";
 import type { QueuedMessage } from "./chat/processor.ts";
-import { parseAllowedUsers } from "./config.ts";
+import { ConfigError, parseAllowedUsers } from "./config.ts";
 import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
 import { handleWebhook, TelegramApi } from "./telegram.ts";
@@ -17,15 +17,22 @@ export default {
 		const url = new URL(request.url);
 		if (request.method === "POST" && url.pathname === "/telegram/webhook") {
 			if (!env.TELEGRAM_BOT_TOKEN) return new Response("not configured", { status: 503 });
+			let allowedUsers: Record<string, string>;
+			try {
+				allowedUsers = parseAllowedUsers(env.ALLOWED_USERS);
+			} catch (error) {
+				if (!(error instanceof ConfigError)) throw error;
+				// 설정이 잘못되면 오류(5xx)로 답하지 않음: 텔레그램이 같은 메시지를 계속 다시 보내기 때문.
+				// 실행 기록에 남기고 메시지는 버림 (비밀값 고친 뒤 다시 보내면 됨)
+				console.error(error.message);
+				return new Response("ok");
+			}
 			return handleWebhook(request, {
 				secret: env.TELEGRAM_WEBHOOK_SECRET,
-				allowedUsers: parseAllowedUsers(env.ALLOWED_USERS),
+				allowedUsers,
 				api: new TelegramApi(env.TELEGRAM_BOT_TOKEN),
 				enqueue: async (item: QueuedMessage) => {
-					const room = env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(item.chatKey)) as unknown as {
-						receive(item: QueuedMessage): Promise<void>;
-					};
-					await room.receive(item);
+					await env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(item.chatKey)).receive(item);
 				},
 				log: (message) => console.log(message),
 			});

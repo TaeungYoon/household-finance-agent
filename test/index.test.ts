@@ -18,3 +18,21 @@ it("개발 전용 경로는 DEV_ROUTES 값이 없는 배포본에서 막힘", as
 	);
 	expect(response.status).toBe(404);
 });
+
+it("ALLOWED_USERS 설정이 잘못돼도 webhook은 200 (텔레그램이 같은 메시지를 계속 다시 보내지 않게)", async () => {
+	const request = new Request("https://example.com/telegram/webhook", {
+		method: "POST",
+		headers: { "x-telegram-bot-api-secret-token": "s" },
+		body: JSON.stringify({ update_id: 1 }),
+	});
+	const env = {
+		TELEGRAM_BOT_TOKEN: "T",
+		TELEGRAM_WEBHOOK_SECRET: "s",
+		ALLOWED_USERS: "잘못된 형식",
+	} as unknown as Parameters<typeof worker.fetch>[1];
+	const response = await worker.fetch(
+		request as unknown as Parameters<typeof worker.fetch>[0],
+		env,
+	);
+	expect(response.status).toBe(200);
+});
