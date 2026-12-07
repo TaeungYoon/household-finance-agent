@@ -12,11 +12,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 명령
 - `npm test` — vitest를 Workers 런타임(@cloudflare/vitest-plugin)에서 실행. 테스트는 `test/`.
+  - 파일 하나만: `npx vp test run test/agent.test.ts`, 이름으로 고르기: `-t "테스트 이름"`.
+  - 테스트도 `AI` 바인딩(`dev.remote: true`) 때문에 Cloudflare 원격 연결을 엽니다. 로그인(`npx cf login`)이나 `CLOUDFLARE_API_TOKEN`이 없으면 "Failed to start the remote proxy session"으로 **모든 테스트가 시작도 못 하고** 실패함(코드 문제 아님).
+- `npm run dev` — PC 개발 서버(`.dev.vars` 필요, `.dev.vars.example` 참고). `DEV_ROUTES=on`이면 `/dev/extract`, `/dev/check-sheet` 사용 가능.
+- `node scripts/check-extraction.ts --model <모델>` — 개발 서버를 켠 상태에서 실제 Workers AI로 샘플 추출 정확도 비교(무료 사용량 소모).
 - `npm run typecheck` — `cf workers types` 후 타입 검사.
 - `npx vp fmt src test --write` — 포맷(탭 들여쓰기). `npx vp lint src test` — 기존 경고가 있으니 **새 경고만** 확인.
 - `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후).
 - `cf` CLI는 프로젝트 devDependency(1.0.0-rc.7)를 `npx cf …`로 사용. 전역 `cf`는 옛 버전이고, PowerShell에서는 `cf.cmd`.
 - 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정).
+
+## 구조 (메시지 한 건의 흐름)
+1. `src/index.ts` — `POST /telegram/webhook`: 비밀 토큰·허용 사용자 확인(`telegram.ts`의 `handleWebhook`) 후 채팅방별 Durable Object(`ChatRoom`)의 `receive()`로 넘기고 **바로 200 응답**. 설정 오류도 5xx로 답하지 않음(텔레그램이 계속 재전송하므로).
+2. `src/chat/ChatRoom.ts` — 채팅방 하나 = DO 하나. `receive()`는 줄에 넣고 알람만 걸고, 실제 처리는 `alarm()`에서. 로직은 `chat/processor.ts`의 `ChatProcessor`(줄·"읽는 중" 갱신·재시작 시 중복 기록 방지)에 있고, 창구(`Channel`)와 저장소(`KeyValue`)는 인터페이스라 테스트에서 가짜로 바꿔 끼움.
+3. `src/app.ts`의 `buildAgent(env)`가 의존성을 조립 → `core/agent.ts`의 `Agent.handle(메시지, ChatData) → Reply[]`. 흐름: 허용 사용자 → (시트 미연결이면) 온보딩 → 추출 → 빠진 값 묻기 → 확인 카드 → [기록] → 중복 확인 → 시트 기록 → 오늘 총지출 → 출력 탭 반영(`outputSync.ts`).
+- 추출(`core/extractor.ts`): 카드 문자는 먼저 `cardParser.ts`의 정규식으로 읽고 LLM에는 분류만 맡김. 규칙에 안 맞거나 영수증 사진이면 LLM이 전체 추출. LLM 답은 `models.ts`(zod)로 검증하고 틀리면 1회 재시도. 짧은 답(금액·날짜)은 `answers.ts`가 LLM 없이 읽음.
+- LLM: `core/llm/base.ts`의 `LLMClient`만 core가 앎. 제공사 코드는 `llm/workersAi.ts`, 선택은 `llm/factory.ts`(`LLM_PROVIDER`). 사진용 모델과 글자용 모델(`LLM_TEXT_MODEL`)을 따로 둘 수 있음.
+- 시트: `core/google.ts`(REST·서비스 계정 JWT, `SheetsApi` 인터페이스) 위에 `core/sheets.ts`(`지출내역`·`분류표` 등 가계부 규칙)와 `core/output.ts`(`출력설정` 탭 규칙대로 출력 탭 다시 쓰기). 사용자 문구는 모두 `core/formatter.ts`.
+- 사용 기록: `core/usage.ts` → D1(`USAGE_DB`). 결과·시간만, 결제 내용은 남기지 않음.
+- 테스트: 대화 흐름은 `test/harness.ts`(가짜 LLM + `fakeSheetsApi.ts` + 고정 시각)로. 가짜 LLM은 `samples/expected/*.json` 정답을 키워드(문자)·SHA-256(사진)으로 찾아 돌려주므로, 샘플을 추가하면 정답 파일도 함께 추가.
 
 ## 주의할 점
 - `src/gachi/`, `tests/`, `pyproject.toml`, `docs/setup.md`, `README.md`는 **예전 Python 버전**(C6 단계에서 삭제 예정). 수정하지 말고 TypeScript(`src/`의 나머지, `test/`)만 다룰 것.
@@ -26,5 +40,5 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 가짜 LLM(`test/fakeLlm.ts`)과 샘플은 테스트 전용. `src/`에서 import하면 배포본에 샘플 사진이 들어감.
 - `cloudflare.config.ts`의 `compatibilityDate`는 테스트 런타임 최대치(2026-11-23)를 넘기면 안 됨.
 - `DEV_ROUTES`는 비밀값(배포본 `off`). 개발 서버에서 Workers AI는 실제 Cloudflare에 연결되어 무료 사용량을 씀.
-- Windows 환경: Bash 도구는 Git Bash. heredoc 안의 Python 스크립트로 이모지가 든 문자열을 바꾸면 일치하지 않을 수 있으니 그런 경우 Edit 도구 사용.
+- Windows PC에서 작업할 때: Bash 도구는 Git Bash. heredoc 안의 Python 스크립트로 이모지가 든 문자열을 바꾸면 일치하지 않을 수 있으니 그런 경우 Edit 도구 사용.
 - 요구사항 번호(FR-xx, EX-xx, NFR-xx)는 `docs/requirements.md` 기준. 코드 주석에서 참조함.
