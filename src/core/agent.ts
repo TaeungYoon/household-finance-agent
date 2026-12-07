@@ -38,7 +38,7 @@ export type { ChatData, ChatLink, PendingDraft } from "./chatData.ts";
 export { DRAFT_TTL_MS, emptyChat } from "./chatData.ts";
 
 export interface AgentDeps {
-	allowedUsers: Record<string, string>; // "telegram:111" → "웅이"
+	allowedUsers: Record<string, string>; // "telegram:111" → "철수"
 	timezone: string;
 	serviceEmail: string;
 	extractor: Extractor;

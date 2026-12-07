@@ -5,7 +5,7 @@
 
 export class ConfigError extends Error {}
 
-/** `telegram:111=웅이,telegram:222=별이` → { "telegram:111": "웅이", ... } */
+/** `telegram:111=철수,telegram:222=영희` → { "telegram:111": "철수", ... } */
 export function parseAllowedUsers(raw: string | undefined): Record<string, string> {
 	const users: Record<string, string> = {};
 	const problems: string[] = [];
@@ -26,7 +26,7 @@ export function parseAllowedUsers(raw: string | undefined): Record<string, strin
 		users[key] = name;
 	}
 	if (!Object.keys(users).length)
-		problems.push("ALLOWED_USERS가 비어 있어요. 예: telegram:111=웅이,telegram:222=별이");
+		problems.push("ALLOWED_USERS가 비어 있어요. 예: telegram:111=철수,telegram:222=영희");
 	if (problems.length)
 		throw new ConfigError(`ALLOWED_USERS 설정에 문제가 있어요: ${problems.join(" / ")}`);
 	return users;

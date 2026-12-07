@@ -28,7 +28,7 @@ function row(
 	} = {},
 ) {
 	const {
-		payer = "웅이",
+		payer = "철수",
 		amount = 10000,
 		day = DAY,
 		merchant = "맥도날드",
@@ -137,30 +137,30 @@ describe("기록·합계 (FR-14, FR-15)", () => {
 		expect(await sheet.append(row())).toBe(2);
 		expect(
 			await sheet.append(
-				row({ payer: "별이", amount: 7800, merchant: "행복마트", category: "장보기" }),
+				row({ payer: "영희", amount: 7800, merchant: "행복마트", category: "장보기" }),
 			),
 		).toBe(3);
 		expect(
 			(await sheet.records()).map((r) => [r.rowNumber, r.payer, r.amount, r.category]),
 		).toEqual([
-			[2, "웅이", 10000, "외식"],
-			[3, "별이", 7800, "장보기"],
+			[2, "철수", 10000, "외식"],
+			[3, "영희", 7800, "장보기"],
 		]);
 	});
 	it("결제자별 합계, 취소 반영, 다른 날 제외", async () => {
 		const { sheet } = await linked();
 		for (const r of [
-			row({ payer: "웅이", amount: 10000 }),
-			row({ payer: "별이", amount: 7800 }),
-			row({ payer: "웅이", amount: 32000, merchant: "쿠팡" }),
-			row({ payer: "웅이", amount: -32000, merchant: "쿠팡" }),
-			row({ payer: "별이", amount: 8500, day: "2025-11-29" }),
+			row({ payer: "철수", amount: 10000 }),
+			row({ payer: "영희", amount: 7800 }),
+			row({ payer: "철수", amount: 32000, merchant: "쿠팡" }),
+			row({ payer: "철수", amount: -32000, merchant: "쿠팡" }),
+			row({ payer: "영희", amount: 8500, day: "2025-11-29" }),
 		])
 			await sheet.append(r);
 		expect(await sheet.dailyTotal(DAY)).toEqual({
 			day: DAY,
 			total: 17800,
-			byPayer: { 웅이: 10000, 별이: 7800 },
+			byPayer: { 철수: 10000, 영희: 7800 },
 			count: 4,
 		});
 	});
@@ -168,9 +168,9 @@ describe("기록·합계 (FR-14, FR-15)", () => {
 		const api = new FakeSheetsApi({
 			[LEDGER_TAB]: [
 				[...LEDGER_COLUMNS],
-				["2025. 11. 30", "웅이", "현금", "붕어빵", "외식", "₩3,000", "", "", "웅이"],
+				["2025. 11. 30", "철수", "현금", "붕어빵", "외식", "₩3,000", "", "", "철수"],
 				["메모: 이번 달 아껴 쓰기"],
-				["2025-11-30", "별이", "현금", "우유", "장보기", "2800"],
+				["2025-11-30", "영희", "현금", "우유", "장보기", "2800"],
 			],
 		});
 		const sheet = new LedgerSheet(api, ID);
@@ -194,8 +194,8 @@ describe("날짜 일련번호 (서식 없는 줄)", () => {
 		const api = new FakeSheetsApi({
 			[LEDGER_TAB]: [
 				[...LEDGER_COLUMNS],
-				["46362", "웅이", "카드", "가게", "외식", "11900", "", "46362.71944", "웅이"],
-				["46362", "별이", "현금", "가게", "장보기", "15970", "", "46362.72083", "별이"],
+				["46362", "철수", "카드", "가게", "외식", "11900", "", "46362.71944", "철수"],
+				["46362", "영희", "현금", "가게", "장보기", "15970", "", "46362.72083", "영희"],
 				["12345", "메모 아님", "", "", "", "1000"], // 범위 밖 숫자는 날짜로 보지 않음
 			],
 		});
@@ -203,7 +203,7 @@ describe("날짜 일련번호 (서식 없는 줄)", () => {
 		expect(total).toEqual({
 			day: "2026-12-06",
 			total: 27870,
-			byPayer: { 웅이: 11900, 별이: 15970 },
+			byPayer: { 철수: 11900, 영희: 15970 },
 			count: 2,
 		});
 	});
@@ -221,15 +221,15 @@ describe("중복 후보·삭제 (EX-05, EX-06)", () => {
 	it("같은 날짜·같은 금액이면 가맹점이 달라도 후보", async () => {
 		const { sheet } = await linked();
 		for (const r of [
-			row({ payer: "웅이", amount: 10000, merchant: "맥도날드" }),
-			row({ payer: "별이", amount: 10000, merchant: "맥날" }),
-			row({ payer: "별이", amount: 9000 }),
-			row({ payer: "별이", amount: 10000, day: "2025-11-29" }),
+			row({ payer: "철수", amount: 10000, merchant: "맥도날드" }),
+			row({ payer: "영희", amount: 10000, merchant: "맥날" }),
+			row({ payer: "영희", amount: 9000 }),
+			row({ payer: "영희", amount: 10000, day: "2025-11-29" }),
 		])
 			await sheet.append(r);
 		expect((await sheet.similar(DAY, 10000)).map((r) => [r.payer, r.merchantItems])).toEqual([
-			["웅이", "맥도날드"],
-			["별이", "맥날"],
+			["철수", "맥도날드"],
+			["영희", "맥날"],
 		]);
 	});
 	it("맞는 줄을 지움", async () => {

@@ -13,7 +13,7 @@ import {
 } from "../src/telegram.ts";
 
 const SECRET = "s3cret-token";
-const USERS = { "telegram:111": "웅이" };
+const USERS = { "telegram:111": "철수" };
 
 /** 가짜 Bot API: 호출을 기록하고 정해진 결과를 돌려줌 */
 function fakeBot(results: Record<string, unknown> = {}) {
@@ -84,7 +84,7 @@ describe("변환", () => {
 	});
 	it("메시지 → 줄에 넣을 입력", () => {
 		const base = { message_id: 1, chat: { id: -100 }, from: { id: 111 } };
-		expect(toQueued({ ...base, text: "/start@household_finance_agent_bot" })).toEqual({
+		expect(toQueued({ ...base, text: "/start@my_gachi_bot" })).toEqual({
 			chatKey: "telegram:-100",
 			userKey: "telegram:111",
 			command: "start",
@@ -179,7 +179,7 @@ describe("webhook", () => {
 		expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery", "editMessageText"]);
 		expect(calls[1].body).toMatchObject({
 			message_id: 77,
-			text: "이렇게 기록할까요?\n\n👉 웅이: ✅ 기록",
+			text: "이렇게 기록할까요?\n\n👉 철수: ✅ 기록",
 			reply_markup: { inline_keyboard: [] },
 		});
 		expect(queued).toEqual([

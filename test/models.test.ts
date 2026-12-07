@@ -111,29 +111,29 @@ describe("표시용 문구", () => {
 describe("LedgerRow", () => {
 	it("시트 컬럼 순서", () => {
 		const values = ledgerRowValues(
-			ledgerRowFromDraft(cardDraft(), { payer: "웅이", enteredBy: "웅이", enteredAt: ENTERED_AT }),
+			ledgerRowFromDraft(cardDraft(), { payer: "철수", enteredBy: "철수", enteredAt: ENTERED_AT }),
 		);
 		expect(values).toHaveLength(LEDGER_COLUMNS.length);
 		expect(values).toEqual([
 			"2025-11-30",
-			"웅이",
+			"철수",
 			"카드(삼성1234)",
 			"맥도날드",
 			"외식",
 			10000,
 			"10,000원 일시불 / 11/30 18:00 맥도날드",
 			ENTERED_AT,
-			"웅이",
+			"철수",
 		]);
 	});
 	it("취소는 음수", () => {
 		const row = ledgerRowFromDraft(cardDraft({ transaction_type: "cancel" }), {
-			payer: "웅이",
-			enteredBy: "별이",
+			payer: "철수",
+			enteredBy: "영희",
 			enteredAt: ENTERED_AT,
 			asNegative: true,
 		});
-		expect([row.amount, row.enteredBy]).toEqual([-10000, "별이"]);
+		expect([row.amount, row.enteredBy]).toEqual([-10000, "영희"]);
 	});
 	it.each([
 		[{ date: null }, "date"],
@@ -143,15 +143,15 @@ describe("LedgerRow", () => {
 	])("확정되지 않은 값은 기록하지 않음 %j", (overrides, problem) => {
 		expect(() =>
 			ledgerRowFromDraft(cardDraft(overrides), {
-				payer: "웅이",
-				enteredBy: "웅이",
+				payer: "철수",
+				enteredBy: "철수",
 				enteredAt: ENTERED_AT,
 			}),
 		).toThrow(DraftNotReady);
 		expect(() =>
 			ledgerRowFromDraft(cardDraft(overrides), {
-				payer: "웅이",
-				enteredBy: "웅이",
+				payer: "철수",
+				enteredBy: "철수",
 				enteredAt: ENTERED_AT,
 			}),
 		).toThrow(problem);

@@ -12,8 +12,8 @@ export const SHEET_URL =
 	"https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit";
 export const SHEET_ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
 export const CHAT = "telegram:-100";
-export const WOONG = "telegram:111";
-export const BYEOL = "telegram:222";
+export const CHEOLSU = "telegram:111";
+export const YEONGHUI = "telegram:222";
 export const STRANGER = "telegram:999";
 /** 2025-11-30 18:05 (서울) */
 export const NOW = new Date("2025-11-30T09:05:00Z");
@@ -51,7 +51,7 @@ export class Harness {
 
 	makeAgent(llm: LLMClient): Agent {
 		return new Agent({
-			allowedUsers: { [WOONG]: "웅이", [BYEOL]: "별이" },
+			allowedUsers: { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
 			timezone: "Asia/Seoul",
 			serviceEmail: "bot@example.iam.gserviceaccount.com",
 			extractor: new Extractor(llm),
@@ -64,7 +64,7 @@ export class Harness {
 
 	async send(
 		msg: { text?: string; image?: LLMImage; action?: string; command?: string },
-		user = WOONG,
+		user = CHEOLSU,
 	): Promise<Reply[]> {
 		// 실제처럼 매번 저장했다가 다시 불러옴 (Durable Object 저장을 흉내)
 		this.data = JSON.parse(JSON.stringify(this.data));
@@ -73,14 +73,14 @@ export class Harness {
 
 	async say(
 		msg: string | { text?: string; image?: LLMImage; command?: string },
-		user = WOONG,
+		user = CHEOLSU,
 	): Promise<Reply> {
 		const replies = await this.send(typeof msg === "string" ? { text: msg } : msg, user);
 		if (replies.length !== 1) throw new Error(`답장 ${replies.length}개`);
 		return replies[0];
 	}
 
-	async press(reply: Reply, labelStart: string, user = WOONG): Promise<Reply> {
+	async press(reply: Reply, labelStart: string, user = CHEOLSU): Promise<Reply> {
 		const choice = reply.choices?.find((c) => c.label.startsWith(labelStart));
 		if (!choice)
 			throw new Error(
