@@ -1,4 +1,4 @@
-/** 대화 흐름 테스트 도구: 가짜 LLM + 가짜 시트 + 고정 시각 (Python test_agent.py의 Harness) */
+/** 대화 흐름 테스트 도구: 가짜 LLM + 가짜 시트 + 고정 시각 */
 import { Agent, type ChatData, emptyChat } from "../src/core/agent.ts";
 import { Extractor } from "../src/core/extractor.ts";
 import type { LLMClient, LLMImage } from "../src/core/llm/base.ts";

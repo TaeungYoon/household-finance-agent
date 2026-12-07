@@ -1,5 +1,5 @@
 /**
- * Google Sheets REST API 연결층 (C3단계, Python의 gspread를 대신함).
+ * Google Sheets REST API 연결층 (C3단계).
  *
  * - 서비스 계정 키로 JWT(RS256)를 만들어 접근 토큰으로 바꾸고, 만료 1분 전까지 재사용합니다.
  *   서명은 Workers 내장 WebCrypto로 합니다.

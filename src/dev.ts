@@ -4,7 +4,7 @@
  * POST /dev/extract  { text? | imageBase64? + mediaType?, model?, today?, categories? }
  *   → 실제 Workers AI로 추출해 초안·모델·시간·시도 횟수를 돌려줌 (scripts/check-extraction.ts가 사용)
  * POST /dev/check-sheet  { sheet: "시트 주소", keep?: boolean }
- *   → 실제 구글 시트에서 템플릿·기록·합계·중복 후보·삭제를 점검 (Python tools/check_sheet와 같은 순서)
+ *   → 실제 구글 시트에서 템플릿·기록·합계·중복 후보·삭제를 점검
  */
 import { DEFAULT_CATEGORIES } from "./core/categories.ts";
 import { nowIn } from "./core/dates.ts";

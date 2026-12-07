@@ -1,5 +1,5 @@
 /**
- * 사용 기록과 보고서 (7단계 실사용 검증, 요구사항 §7). Python usage.py·usage_report.py를 옮김.
+ * 사용 기록과 보고서 (7단계 실사용 검증, 요구사항 §7).
  *
  * 건마다 결과와 처리 시간만 남깁니다. 결제 내용(금액·가맹점·문자 원문·카드번호)은 남기지 않습니다 (NFR-04, §5.5).
  * 결과(outcome): recorded(touched가 비면 "그대로 기록") / cancelled / deleted_original / not_expense / llm_failed / invalid_image

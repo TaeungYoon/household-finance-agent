@@ -1,5 +1,5 @@
 /**
- * Worker 설정 읽기 (Python config.py를 대신함). 값은 cloudflare.config.ts의 변수·비밀값에서 옵니다.
+ * Worker 설정 읽기. 값은 cloudflare.config.ts의 변수·비밀값에서 옵니다.
  * 비밀 값(토큰, 키)은 오류 메시지에 넣지 않습니다 (NFR-04).
  */
 

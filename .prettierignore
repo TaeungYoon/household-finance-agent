@@ -1,7 +1,5 @@
-# 포맷터는 TypeScript 코드만 정리합니다 (문서·샘플·Python은 그대로)
+# 포맷터는 TypeScript 코드만 정리합니다 (문서·샘플은 그대로)
 *.md
-*.py
-pyproject.toml
 samples/
 docs/
 data/

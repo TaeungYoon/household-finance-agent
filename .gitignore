@@ -4,18 +4,11 @@
 .env
 secrets/
 
-# 실행 중 생성되는 데이터·로그
+# 예전 PC 봇(Python)이 남긴 데이터·로그 (PC에만 보관)
 data/
 logs/
 
-# Python
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-*.egg-info/
-
-# 실제 영수증 사진 (개인정보, 2-1단계 정확도 확인용)
+# 실제 영수증 사진 (개인정보, 추출 정확도 확인용)
 samples/real/
 
 # TypeScript / Cloudflare Workers
