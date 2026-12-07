@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 명령
 - `npm test` — vitest를 Workers 런타임(@cloudflare/vitest-plugin)에서 실행. 테스트는 `test/`.
   - 파일 하나만: `npx vp test run test/agent.test.ts`, 이름으로 고르기: `-t "테스트 이름"`.
-  - 테스트도 `AI` 바인딩(`dev.remote: true`) 때문에 Cloudflare 원격 연결을 엽니다. 로그인(`npx cf login`)이나 `CLOUDFLARE_API_TOKEN`이 없으면 "Failed to start the remote proxy session"으로 **모든 테스트가 시작도 못 하고** 실패함(코드 문제 아님).
+  - 테스트도 `AI` 바인딩(`dev.remote: true`) 때문에 Cloudflare 원격 연결을 엽니다. 로그인(`npx cf auth login`)이나 `CLOUDFLARE_API_TOKEN`이 없으면 "Failed to start the remote proxy session"으로 **모든 테스트가 시작도 못 하고** 실패함(코드 문제 아님).
 - `npm run dev` — PC 개발 서버(`.dev.vars` 필요, `.dev.vars.example` 참고). `DEV_ROUTES=on`이면 `/dev/extract`, `/dev/check-sheet` 사용 가능.
 - `node scripts/check-extraction.ts --model <모델>` — 개발 서버를 켠 상태에서 실제 Workers AI로 샘플 추출 정확도 비교(무료 사용량 소모).
 - `npm run typecheck` — `cf workers types` 후 타입 검사.
@@ -33,7 +33,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 테스트: 대화 흐름은 `test/harness.ts`(가짜 LLM + `fakeSheetsApi.ts` + 고정 시각)로. 가짜 LLM은 `samples/expected/*.json` 정답을 키워드(문자)·SHA-256(사진)으로 찾아 돌려주므로, 샘플을 추가하면 정답 파일도 함께 추가.
 
 ## 주의할 점
-- `src/gachi/`, `tests/`, `pyproject.toml`, `docs/setup.md`, `README.md`는 **예전 Python 버전**(C6 단계에서 삭제 예정). 수정하지 말고 TypeScript(`src/`의 나머지, `test/`)만 다룰 것.
+- 예전 Python 버전은 C6에서 삭제됨(git 기록에만 남음). `docs/requirements.md`·`docs/progress.md`의 Ollama·`.py` 언급은 단계별 기록이라 그대로 둠.
+- PC의 `.env`는 webhook 점검용 `TELEGRAM_BOT_TOKEN`만 둠(`/deploy` 스킬이 읽음). 운영 비밀값은 Worker 비밀값, PC 개발용은 `.dev.vars`.
 - `src/core/`는 창구(텔레그램)·플랫폼과 무관하게 유지. `console`을 직접 쓰지 말고 주입받은 `log` 사용. 채팅방 상태는 `ChatData`(Durable Object 저장소)에 저장됨.
 - 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐(FR-04, FR-22). 사용자 글자는 `safeText`로 수식 실행 방지.
 - 시트 오류는 `sheetFailure(error)`로 받아 안내하고, 그 밖의 오류는 다시 던짐.

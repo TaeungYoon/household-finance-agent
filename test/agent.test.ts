@@ -1,4 +1,4 @@
-/** 대화 흐름 테스트 (Python test_agent.py + test_agent_exceptions.py + test_usage.py를 옮김) */
+/** 대화 흐름 테스트 */
 import { describe, expect, it } from "vite-plus/test";
 import { DRAFT_TTL_MS } from "../src/core/agent.ts";
 import { CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";

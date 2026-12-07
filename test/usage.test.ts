@@ -1,4 +1,4 @@
-/** 사용 기록: D1 저장(PC에서 흉내 낸 D1)과 보고서 (Python test_usage.py 보고서 부분을 옮김) */
+/** 사용 기록: D1 저장(PC에서 흉내 낸 D1)과 보고서 */
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 import { buildReport, D1UsageLog, type UsageEvent } from "../src/core/usage.ts";
