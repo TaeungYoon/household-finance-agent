@@ -1,5 +1,5 @@
 /**
- * 추출 정확도 비교 (C2단계 모델 비교, 2-1단계 check_extraction과 같은 기준).
+ * 추출 정확도 비교 (C2단계 모델 비교, scripts/check-extraction.ts가 사용).
  * 사용자가 고치지 않고 저장하려면 맞아야 하는 필드(KEY_FIELDS)와 가맹점을 비교합니다.
  */
 import { type ExpenseDraft, parseDraft } from "./models.ts";

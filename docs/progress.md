@@ -36,7 +36,7 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 | C3 | 구글 시트 REST(JWT) | ✅ 완료 | vitest 125개 통과. 실제 시트(부부공동가계부) 점검 통과: 기존 탭 보존·기록·합계·중복 후보·삭제. 새 탭 만들기(서식·드롭다운)는 실제 API로 아직 미확인 → C5 온보딩("없어요, 새로 만들래요")에서 확인하기로 함 |
 | C4 | 대화 흐름 + Durable Object + D1 + `/report` | ✅ 완료 | vitest 157개 통과, 빌드 확인(DO·D1·AI 설정 포함, 비밀값 없음). 실제 DO 동작은 C5 배포에서 확인 |
 | C5 | 텔레그램 webhook + 배포 + 실사용 재확인 | ✅ 완료 | 배포 https://gachi.ytw0201.workers.dev, 웅이·별이 단톡방 확인. 수정: 오늘 총지출 0원(시트 날짜 일련번호, PR #16). 분류 '도서 및 음반'·'의복' 추가 |
-| C6 | Python 삭제, 문서 정리 | 🔄 리뷰 대기 | `src/gachi/`·`tests/`·`pyproject.toml`·`samples/make_receipts.py` 삭제. `docs/setup.md`의 봇·서비스 계정 준비는 `setup-cloudflare.md` 0번으로 옮김. README·요구사항(v2.1: §4.1·§5.4·§5.5)·`.env.example`·코드 주석 정리 |
+| C6 | Python 삭제, 문서 정리 | ✅ 완료 (PR #24) | `src/gachi/`·`tests/`·`pyproject.toml`·`samples/make_receipts.py` 삭제. `docs/setup.md`의 봇·서비스 계정 준비는 `setup-cloudflare.md` 0번으로 옮김. README·요구사항(v2.1: §4.1·§5.4·§5.5)·`.env.example`·코드 주석 정리 |
 
 ## 기능 추가
 | 단계 | 내용 | 상태 | 메모 |
