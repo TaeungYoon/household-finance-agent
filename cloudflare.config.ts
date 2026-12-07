@@ -16,7 +16,7 @@ export default defineConfig({
 		},
 		env: {
 			TIMEZONE: bindings.text("Asia/Seoul"),
-			// 허용 사용자와 결제자 이름 (예: telegram:111=웅이,telegram:222=별이).
+			// 허용 사용자와 결제자 이름 (예: telegram:111=철수,telegram:222=영희).
 			// 개인 식별 정보라 코드에 넣지 않고 비밀값으로: PC는 .dev.vars, 배포본은 C5에서 넣습니다
 			ALLOWED_USERS: bindings.secret(),
 			// Workers AI (C2): llama-4-scout로 결정

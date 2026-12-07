@@ -20,25 +20,25 @@ const draft = (o: Record<string, unknown> = {}) =>
 
 describe("확인 카드", () => {
 	it("기본", () => {
-		expect(fmt.confirmCard(draft(), "웅이", TODAY)).toBe(
-			'이렇게 기록할까요?\n📅 11/30 18:00  👤 웅이  💳 카드(삼성1234)\n🏪 맥도날드  🏷 외식  💰 10,000원\n근거: "10,000원" · "11/30 18:00" · "맥도날드"',
+		expect(fmt.confirmCard(draft(), "철수", TODAY)).toBe(
+			'이렇게 기록할까요?\n📅 11/30 18:00  👤 철수  💳 카드(삼성1234)\n🏪 맥도날드  🏷 외식  💰 10,000원\n근거: "10,000원" · "11/30 18:00" · "맥도날드"',
 		);
 	});
 	it("모르는 값은 ❓, 취소는 마이너스", () => {
 		const text = fmt.summary(
 			draft({ amount: null, category: "모름", merchant: null }),
-			"웅이",
+			"철수",
 			TODAY,
 		);
 		expect(text).toContain("🏪 ❓  🏷 ❓  💰 ❓");
-		expect(fmt.summary(draft({ transaction_type: "cancel" }), "웅이", TODAY)).toContain(
+		expect(fmt.summary(draft({ transaction_type: "cancel" }), "철수", TODAY)).toContain(
 			"-10,000원 (결제 취소)",
 		);
 	});
 	it("지난 날짜와 금액 불일치 안내 (EX-04, EX-11)", () => {
 		const text = fmt.confirmCard(
 			draft({ date: "2025-11-29", amount: 6000, evidence: { amount: "합계 8,500" } }),
-			"웅이",
+			"철수",
 			TODAY,
 		);
 		expect(text).toContain("📌 오늘이 아닌 11/29 지출이에요.");
@@ -53,37 +53,37 @@ describe("확인 카드", () => {
 describe("그 밖의 문구", () => {
 	it("오늘 총지출: 0원인 결제자도 표시", () => {
 		expect(
-			fmt.dailyTotalText({ day: TODAY, total: 10000, byPayer: { 웅이: 10000 }, count: 1 }, [
-				"웅이",
-				"별이",
+			fmt.dailyTotalText({ day: TODAY, total: 10000, byPayer: { 철수: 10000 }, count: 1 }, [
+				"철수",
+				"영희",
 			]),
-		).toBe("오늘 총지출: 10,000원 (웅이 10,000 / 별이 0)");
+		).toBe("오늘 총지출: 10,000원 (철수 10,000 / 영희 0)");
 	});
 	it("중복 질문", () => {
 		const record = {
 			rowNumber: 2,
 			date: TODAY,
-			payer: "웅이",
+			payer: "철수",
 			paymentMethod: "카드",
 			merchantItems: "맥도날드",
 			category: "외식",
 			amount: 10000,
 			evidence: "",
 			enteredAt: "2025-11-30 18:05",
-			enteredBy: "웅이",
+			enteredBy: "철수",
 		};
 		expect(fmt.duplicateQuestion([record], TODAY)).toBe(
-			"⚠️ 이미 기록된 이 내역과 같은 결제인가요?\n• 11/30 맥도날드 10,000원 · 웅이 기록(18:05)",
+			"⚠️ 이미 기록된 이 내역과 같은 결제인가요?\n• 11/30 맥도날드 10,000원 · 철수 기록(18:05)",
 		);
 		expect(
-			fmt.cancelQuestion(draft({ transaction_type: "cancel" }), "웅이", TODAY, record),
+			fmt.cancelQuestion(draft({ transaction_type: "cancel" }), "철수", TODAY, record),
 		).toContain("원래 결제 기록: 11/30 맥도날드 10,000원 (2번째 줄)");
 		expect(
-			fmt.cancelQuestion(draft({ transaction_type: "cancel" }), "웅이", TODAY, null),
+			fmt.cancelQuestion(draft({ transaction_type: "cancel" }), "철수", TODAY, null),
 		).toContain("원래 결제 기록은 찾지 못했어요");
 	});
 	it("빠진 값 질문과 온보딩", () => {
-		expect(fmt.askField("amount", draft({ amount: null }), "웅이", TODAY)).toContain(
+		expect(fmt.askField("amount", draft({ amount: null }), "철수", TODAY)).toContain(
 			"금액을 못 읽었어요",
 		);
 		expect(fmt.retryField("date")).toContain("미래 날짜는 안 돼요");

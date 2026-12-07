@@ -23,14 +23,14 @@ const HEAD = ["", "날짜", "구분", "사용자", "카테고리", "내역", "�
 const record = (o: Partial<LedgerRecord> = {}): LedgerRecord => ({
 	rowNumber: 2,
 	date: "2026-12-06",
-	payer: "웅이",
+	payer: "철수",
 	paymentMethod: "카드(삼성1234)",
 	merchantItems: "맥도날드",
 	category: "외식",
 	amount: 10000,
 	evidence: "",
 	enteredAt: "2026-12-06 18:05",
-	enteredBy: "웅이",
+	enteredBy: "철수",
 	...o,
 });
 
@@ -46,7 +46,7 @@ describe("출력설정 파싱", () => {
 	it("기본값", () => {
 		expect(config.tab).toBe(OUT);
 		expect(config.columns.map((c) => c.header)).toEqual(HEAD.slice(1));
-		expect(config.payerMap).toEqual({ 웅이: "남편", 별이: "아내" });
+		expect(config.payerMap).toEqual({ 철수: "남편", 영희: "아내" });
 		expect(config.paymentRules[0]).toEqual({ contains: "현금", payer: "", value: "현금" });
 	});
 	it("빠진 항목·표시 글자와 안 맞는 표시 열은 알려 줌", () => {
@@ -68,12 +68,12 @@ describe("한 줄 변환", () => {
 			10000,
 			"같이장부",
 		]);
-		const byeol = toOutputRow(
-			record({ payer: "별이", paymentMethod: "현금", category: "육아" }),
+		const yeonghui = toOutputRow(
+			record({ payer: "영희", paymentMethod: "현금", category: "육아" }),
 			config,
 			CATS,
 		);
-		expect(byeol.slice(2, 6)).toEqual(["아내", "기타 지출", "맥도날드", "현금"]); // 대응 없는 분류
+		expect(yeonghui.slice(2, 6)).toEqual(["아내", "기타 지출", "맥도날드", "현금"]); // 대응 없는 분류
 	});
 	it("위에서부터 처음 맞는 결제수단 규칙 (공동카드), 모르는 값은 그대로", () => {
 		const shared = {
@@ -86,7 +86,7 @@ describe("한 줄 변환", () => {
 	it("수식으로 실행될 글자는 막고, 여러 자리표시는 이어 붙임", () => {
 		expect(toOutputRow(record({ merchantItems: "=HACK()" }), config, CATS)[4]).toBe("'=HACK()");
 		const memo = { ...config, columns: [{ header: "메모", template: "같이장부 {입력자}" }] };
-		expect(toOutputRow(record(), memo, CATS)).toEqual(["같이장부 웅이"]);
+		expect(toOutputRow(record(), memo, CATS)).toEqual(["같이장부 철수"]);
 	});
 });
 
@@ -119,25 +119,25 @@ describe("시트 동기화", () => {
 				[...LEDGER_COLUMNS],
 				[
 					"2026-12-06",
-					"웅이",
+					"철수",
 					"카드(삼성1234)",
 					"맥도날드",
 					"외식",
 					"10,000",
 					"",
 					"2026-12-06 18:05",
-					"웅이",
+					"철수",
 				],
 				[
 					"2026-12-02",
-					"별이",
+					"영희",
 					"현금",
 					"이마트",
 					"장보기",
 					"52,000",
 					"",
 					"2026-12-02 10:00",
-					"별이",
+					"영희",
 				],
 			],
 			[CATEGORY_TAB]: [

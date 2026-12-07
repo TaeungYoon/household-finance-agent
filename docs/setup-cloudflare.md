@@ -1,7 +1,7 @@
 # Cloudflare 준비·배포·운영 안내서
 
 같이장부는 Cloudflare Workers에서 24시간 동작합니다 (요구사항 v2.0 §9). 무료 플랜으로 운영합니다.
-- 배포 주소: https://gachi.ytw0201.workers.dev
+- 배포 주소: `https://gachi.<계정 하위 도메인>.workers.dev` (Cloudflare 대시보드 → Workers → `gachi`에서 확인)
 - 구성: Worker `gachi` + 채팅방 Durable Object `ChatRoom` + D1 `gachi-usage` + Workers AI(`llama-4-scout`)
 
 > ⚠️ 비밀값(봇 토큰, 구글 서비스 계정 키, webhook 비밀 토큰, 허용 사용자)은 Cloudflare의 **Worker 비밀값(secret)**으로만 올립니다. 코드나 GitHub에는 넣지 않습니다. PC에서 개발할 때는 git에서 제외된 `.dev.vars`에 둡니다.
@@ -14,7 +14,7 @@
 | 3 | PC에서 개발·시험 | 코드를 고칠 때 |
 | 4 | 배포 | 코드를 고친 뒤 |
 | 5 | 텔레그램 webhook 연결·되돌리기 | 처음 한 번 (완료) / 문제가 생겼을 때 |
-| 6 | 사용자 추가 (별이님) | 별이님이 텔레그램에 가입하면 |
+| 6 | 사용자 추가 (아내) | 아내가 텔레그램에 가입하면 |
 | 7 | 실행 기록 보기 | 이상할 때 |
 | 8 | 출력 가계부 변환 규칙 | 출력 형식을 바꿀 때 |
 
@@ -30,7 +30,7 @@
 
 ### 0-2. 단톡방에서 쓰기 위한 설정 (privacy mode 끄기)
 봇은 기본 설정에서는 단톡방의 일반 메시지를 읽지 못합니다.
-1. @BotFather에 `/setprivacy`를 보내고 봇을 고릅니다. 직접 입력할 때는 `@`를 붙여야 합니다(예: `@household_finance_agent_bot`). 없으면 `Invalid bot selected.` 오류가 납니다.
+1. @BotFather에 `/setprivacy`를 보내고 봇을 고릅니다. 직접 입력할 때는 `@`를 붙여야 합니다(예: `@my_gachi_bot`). 없으면 `Invalid bot selected.` 오류가 납니다.
 2. **Disable**을 고릅니다. `Success! The new status is: DISABLED.`가 나오면 완료입니다.
 
 > 이미 단톡방에 초대한 뒤 설정을 바꿨다면, 봇을 내보냈다가 다시 초대해야 적용됩니다.
@@ -86,21 +86,21 @@ npm run deploy
 
 ## 5. 텔레그램 webhook (완료)
 텔레그램이 메시지를 Cloudflare 주소로 보내도록 등록합니다. 비밀 토큰이 맞는 요청만 처리합니다.
-- 등록: `setWebhook`에 `url=https://gachi.ytw0201.workers.dev/telegram/webhook`, `secret_token=<TELEGRAM_WEBHOOK_SECRET>`, `allowed_updates=["message","callback_query"]`
+- 등록: `setWebhook`에 `url=<배포 주소>/telegram/webhook`, `secret_token=<TELEGRAM_WEBHOOK_SECRET>`, `allowed_updates=["message","callback_query"]`
 - 확인: `getWebhookInfo`에서 주소와 "최근 오류"를 봅니다.
 - **되돌리기**: `deleteWebhook`을 부르면 webhook이 꺼져서 봇이 메시지를 받지 않습니다. 예전 PC 봇(Python)은 C6단계에서 지웠으므로, 문제가 생기면 webhook은 그대로 두고 Worker를 이전 버전으로 되돌리는 편이 낫습니다(Cloudflare 대시보드 → `gachi` → Deployments에서 이전 버전 선택, 또는 이전 커밋에서 `npm run deploy`). webhook을 껐다면 `setWebhook`으로 다시 연결합니다.
 
 이 작업들은 봇 토큰이 필요하므로 저에게 요청하시면 토큰을 화면에 띄우지 않고 진행합니다.
 
-## 6. 사용자 추가 (별이님)
-1. 별이님이 텔레그램에 가입하고, 봇(`@household_finance_agent_bot`)에게 아무 메시지나 보냅니다.
-2. 봇은 등록되지 않은 사용자에게 답하지 않고, 실행 기록에 `허용되지 않은 사용자의 메시지를 무시함: telegram:숫자`를 남깁니다 (7번 참고). 이 숫자가 별이님 ID입니다.
-3. 허용 사용자 비밀값을 고칩니다 (예: `telegram:웅이ID=웅이,telegram:별이ID=별이`).
+## 6. 사용자 추가 (아내)
+1. 아내가 텔레그램에 가입하고, 봇에게 아무 메시지나 보냅니다.
+2. 봇은 등록되지 않은 사용자에게 답하지 않고, 실행 기록에 `허용되지 않은 사용자의 메시지를 무시함: telegram:숫자`를 남깁니다 (7번 참고). 이 숫자가 영희님 ID입니다.
+3. 허용 사용자 비밀값을 고칩니다 (예: `telegram:철수ID=철수,telegram:영희ID=영희`).
    ```powershell
-   npx cf workers secrets update ALLOWED_USERS --worker gachi --type secret_text --text "telegram:…=웅이,telegram:…=별이"
+   npx cf workers secrets update ALLOWED_USERS --worker gachi --type secret_text --text "telegram:…=철수,telegram:…=영희"
    ```
    PC의 `.dev.vars`의 `ALLOWED_USERS`도 같은 값으로 맞춰 둡니다.
-4. 단톡방에 별이님을 초대합니다. 단톡방은 1:1 대화와 다른 채팅방이라 `/start`로 가계부를 한 번 연결해야 합니다.
+4. 단톡방에 아내를 초대합니다. 단톡방은 1:1 대화와 다른 채팅방이라 `/start`로 가계부를 한 번 연결해야 합니다.
 
 ## 7. 실행 기록 보기
 - Cloudflare 대시보드 → **Workers & Pages** → `gachi` → **Observability(로그)**
@@ -113,7 +113,7 @@ npm run deploy
 - `출력설정` 탭 구성
   - `[기본]` 출력 탭, 표시 열·표시 글자(같이장부가 쓴 줄 알아보기), 대응 없는 분류
   - `[열 대응]` 출력 머리글 → 넣을 값 (`{날짜}` `{결제자}` `{결제수단}` `{가맹점/품목}` `{분류}` `{금액}` `{원문}` `{입력시각}` `{입력자}` 또는 고정 글자)
-  - `[사용자 대응]` 웅이→남편, 별이→아내
+  - `[사용자 대응]` 철수→남편, 영희→아내
   - `[결제수단 대응]` 위에서부터 처음 맞는 줄 (예: 공동카드 끝 4자리를 맨 위에 `1234 | | 공동카드`)
 - 머리글 줄은 자동으로 찾습니다. 표시 글자(`같이장부`)로 시작하는 줄만 같이장부가 다시 쓰고, 직접 쓴 줄(수입 등)은 건드리지 않습니다.
 - 텔레그램 명령 메뉴에 `/sync`를 보이게 하려면 BotFather → `/setcommands`에 `sync - 일일 가계부 다시 반영`을 추가합니다.

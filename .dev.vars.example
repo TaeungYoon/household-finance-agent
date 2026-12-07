@@ -2,6 +2,6 @@
 # 개발 전용 경로(/dev/extract) 켜기. 배포본에는 넣지 않습니다.
 DEV_ROUTES=on
 # 허용 사용자와 결제자 이름 (텔레그램 ID 찾기: docs/setup-cloudflare.md 0-3)
-ALLOWED_USERS=telegram:111=웅이,telegram:222=별이
+ALLOWED_USERS=telegram:111=철수,telegram:222=영희
 # 구글 서비스 계정 키 JSON을 한 줄로 (작은따옴표로 감싸기)
 GOOGLE_SERVICE_ACCOUNT='{"type":"service_account",...}'

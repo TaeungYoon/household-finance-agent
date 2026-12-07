@@ -9,7 +9,7 @@ import {
 	LLMUnavailable,
 } from "../src/core/llm/base.ts";
 import {
-	BYEOL,
+	YEONGHUI,
 	CHAT,
 	Harness,
 	NOW,
@@ -18,7 +18,7 @@ import {
 	SHEET_ID,
 	SHEET_URL,
 	STRANGER,
-	WOONG,
+	CHEOLSU,
 } from "./harness.ts";
 
 const linked = async (llm?: LLMClient) => {
@@ -82,7 +82,7 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 		expect(h.data.link).toMatchObject({
 			sheetId: SHEET_ID,
 			ledgerTab: LEDGER_TAB,
-			linkedBy: "웅이",
+			linkedBy: "철수",
 		});
 	});
 	it("기존 가계부 안내에는 템플릿 미리보기가 없음", async () => {
@@ -127,37 +127,37 @@ describe("기본 흐름 (시나리오 ②③)", () => {
 		expect(card.text).toContain('근거: "10,000원"');
 		expect(card.choices!.map((c) => c.label)).toEqual(["✅ 기록", "✏️ 수정", "❌ 취소"]);
 		expect((await h.press(card, "✅")).text).toBe(
-			"기록했어요 ✅\n오늘 총지출: 10,000원 (웅이 10,000 / 별이 0)",
+			"기록했어요 ✅\n오늘 총지출: 10,000원 (철수 10,000 / 영희 0)",
 		);
 		expect(h.ledgerRows()).toEqual([
 			[
 				"2025-11-30",
-				"웅이",
+				"철수",
 				"카드(삼성1234)",
 				"맥도날드",
 				"외식",
 				"10,000",
 				"10,000원 / 11/30 18:00 / 맥도날드",
 				"2025-11-30 18:05",
-				"웅이",
+				"철수",
 			],
 		]);
 	});
-	it("별이의 영수증 사진, 결제자별 합계", async () => {
+	it("영희의 영수증 사진, 결제자별 합계", async () => {
 		const h = await linked();
 		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
-		const card = await h.say({ image: photo("receipt_happy_mart.png") }, BYEOL);
-		expect(card.text).toContain("👤 별이");
+		const card = await h.say({ image: photo("receipt_happy_mart.png") }, YEONGHUI);
+		expect(card.text).toContain("👤 영희");
 		expect(card.text).toContain("💵 현금");
-		expect((await h.press(card, "✅", BYEOL)).text).toContain(
-			"오늘 총지출: 17,800원 (웅이 10,000 / 별이 7,800)",
+		expect((await h.press(card, "✅", YEONGHUI)).text).toContain(
+			"오늘 총지출: 17,800원 (철수 10,000 / 영희 7,800)",
 		);
 	});
 	it("누가 눌러도 되고 입력자는 누른 사람", async () => {
 		const h = await linked();
-		await h.press(await h.say(sample("card_mcdonalds.txt"), WOONG), "✅", BYEOL);
+		await h.press(await h.say(sample("card_mcdonalds.txt"), CHEOLSU), "✅", YEONGHUI);
 		const row = h.ledgerRows()[0];
-		expect([row[1], row[8]]).toEqual(["웅이", "별이"]);
+		expect([row[1], row[8]]).toEqual(["철수", "영희"]);
 	});
 	it("취소 버튼·두 번 누르기·지출 아님·카드 둘 독립", async () => {
 		const h = await linked();
@@ -232,9 +232,9 @@ describe("중복·승인취소·금액 확인 (EX-05, EX-06, EX-11)", () => {
 	it("같은 결제 두 번 → 사용자가 정함", async () => {
 		const h = await linked();
 		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
-		const q = await h.press(await h.say(sample("card_mcdonalds.txt"), BYEOL), "✅", BYEOL);
-		expect(q.text).toContain("맥도날드 10,000원 · 웅이 기록(18:05)");
-		expect((await h.press(q, "같은 결제예요", BYEOL)).text).toContain("이미 기록된 내역이라");
+		const q = await h.press(await h.say(sample("card_mcdonalds.txt"), YEONGHUI), "✅", YEONGHUI);
+		expect(q.text).toContain("맥도날드 10,000원 · 철수 기록(18:05)");
+		expect((await h.press(q, "같은 결제예요", YEONGHUI)).text).toContain("이미 기록된 내역이라");
 		const q2 = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
 		expect((await h.press(q2, "다른 결제예요")).text).toContain("오늘 총지출: 20,000원");
 	});
@@ -290,7 +290,7 @@ describe("LLM 오류 (EX-08)·처리 중 표시 (FR-16, FR-21)", () => {
 	});
 	it("처리 중 표시는 연결 후 사진에만, 처리 중이면 순서 안내, 낯선 사람에겐 없음", async () => {
 		const h = await Harness.create();
-		const msg = { chatKey: CHAT, userKey: WOONG, image: photo("receipt_happy_mart.png") };
+		const msg = { chatKey: CHAT, userKey: CHEOLSU, image: photo("receipt_happy_mart.png") };
 		expect(h.agent.progressText(msg, h.data, false)).toBeNull();
 		await h.link();
 		expect(h.agent.progressText(msg, h.data, false)).toContain("영수증 읽는 중");

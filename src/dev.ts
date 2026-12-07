@@ -96,7 +96,7 @@ async function devCheckSheet(request: Request, env: DevEnv): Promise<Response> {
 		const now = nowIn(env.TIMEZONE);
 		const tests = [
 			[
-				"웅이",
+				"철수",
 				parseDraft({
 					is_expense: true,
 					date: now.date,
@@ -110,7 +110,7 @@ async function devCheckSheet(request: Request, env: DevEnv): Promise<Response> {
 				}),
 			],
 			[
-				"별이",
+				"영희",
 				parseDraft({
 					is_expense: true,
 					date: now.date,

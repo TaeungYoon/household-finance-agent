@@ -9,7 +9,7 @@ import {
 import type { LLMImage } from "../src/core/llm/base.ts";
 import { FakeLLM, loadSampleExpectations } from "./fakeLlm.ts";
 import type { Reply } from "../src/core/types.ts";
-import { BYEOL, CHAT, Harness, photo, sample, WOONG } from "./harness.ts";
+import { YEONGHUI, CHAT, Harness, photo, sample, CHEOLSU } from "./harness.ts";
 
 class FakeChannel implements Channel {
 	sent: { ref: string; text: string; choices?: string[] }[] = [];
@@ -46,7 +46,7 @@ async function setup(delayMs = 0) {
 	const channel = new FakeChannel();
 	const kv = new MemoryKV();
 	const processor = new ChatProcessor(h.agent, channel, kv, { progressEveryMs: 40 });
-	const run = async (item: Omit<QueuedMessage, "chatKey" | "userKey">, user = WOONG) => {
+	const run = async (item: Omit<QueuedMessage, "chatKey" | "userKey">, user = CHEOLSU) => {
 		await processor.receive({ chatKey: CHAT, userKey: user, ...item });
 		await processor.drain();
 	};
@@ -70,14 +70,14 @@ describe("채팅방 처리기", () => {
 
 		// 처리기를 새로 만들어도(재시작) 저장된 초안으로 기록됨
 		const fresh = new ChatProcessor(h.agent, channel, kv);
-		await fresh.receive({ chatKey: CHAT, userKey: WOONG, action: "confirm:d1" });
+		await fresh.receive({ chatKey: CHAT, userKey: CHEOLSU, action: "confirm:d1" });
 		await fresh.drain();
 		expect(channel.sent.at(-1)!.text).toContain("기록했어요 ✅");
 	});
 
 	it("영수증: '읽는 중'을 먼저 보내고, 결과로 바꾸며, 오래 걸리면 갱신 (FR-16)", async () => {
 		const { channel, run } = await setup(120);
-		await run({ imageRef: "receipt_happy_mart.png" }, BYEOL);
+		await run({ imageRef: "receipt_happy_mart.png" }, YEONGHUI);
 		expect(channel.sent).toHaveLength(1); // 진행 메시지 하나가 결과로 바뀜
 		expect(channel.edits.some((e) => e.text.includes("⏱ 아직 읽고 있어요"))).toBe(true);
 		expect(channel.sent[0].text).toContain("이렇게 기록할까요");
@@ -86,8 +86,8 @@ describe("채팅방 처리기", () => {
 
 	it("처리 중에 들어온 입력은 순서 안내 후 차례대로 (FR-21)", async () => {
 		const { channel, processor } = await setup(50);
-		await processor.receive({ chatKey: CHAT, userKey: WOONG, imageRef: "receipt_happy_mart.png" });
-		await processor.receive({ chatKey: CHAT, userKey: BYEOL, text: sample("card_mcdonalds.txt") });
+		await processor.receive({ chatKey: CHAT, userKey: CHEOLSU, imageRef: "receipt_happy_mart.png" });
+		await processor.receive({ chatKey: CHAT, userKey: YEONGHUI, text: sample("card_mcdonalds.txt") });
 		expect(channel.sent.map((m) => m.text)).toEqual([
 			"🧾 영수증 읽는 중이에요… (10초쯤 걸려요)",
 			"⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.",
@@ -119,8 +119,8 @@ describe("채팅방 처리기", () => {
 			kv,
 			{ log: (m) => logs.push(m) },
 		);
-		await broken.receive({ chatKey: CHAT, userKey: WOONG, imageRef: "x" });
-		await broken.receive({ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt") });
+		await broken.receive({ chatKey: CHAT, userKey: CHEOLSU, imageRef: "x" });
+		await broken.receive({ chatKey: CHAT, userKey: CHEOLSU, text: sample("card_mcdonalds.txt") });
 		await broken.drain();
 		expect(channel.sent.map((m) => m.text).join("\n")).toContain("처리하다가 문제가 생겼어요");
 		expect(channel.sent.at(-1)!.text).toContain("맥도날드");
@@ -133,8 +133,8 @@ describe("채팅방 처리기", () => {
 		await run({ text: sample("card_mcdonalds.txt") });
 		// [기록] 버튼을 처리하던 중 객체가 멈춘 상황: 줄 맨 앞에 "시작함" 표시가 남아 있음
 		await kv.put("queue", [
-			{ chatKey: CHAT, userKey: WOONG, action: "confirm:d1", started: true },
-			{ chatKey: CHAT, userKey: WOONG, text: "오늘 저녁 뭐 먹지?" },
+			{ chatKey: CHAT, userKey: CHEOLSU, action: "confirm:d1", started: true },
+			{ chatKey: CHAT, userKey: CHEOLSU, text: "오늘 저녁 뭐 먹지?" },
 		]);
 		const logs: string[] = [];
 		const restarted = new ChatProcessor(h.agent, channel, kv, { log: (m) => logs.push(m) });
@@ -162,10 +162,10 @@ describe("채팅방 처리기", () => {
 			},
 			kv,
 		);
-		await spy.receive({ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt") });
+		await spy.receive({ chatKey: CHAT, userKey: CHEOLSU, text: sample("card_mcdonalds.txt") });
 		await spy.drain();
 		expect(seen).toEqual([
-			{ chatKey: CHAT, userKey: WOONG, text: sample("card_mcdonalds.txt"), started: true },
+			{ chatKey: CHAT, userKey: CHEOLSU, text: sample("card_mcdonalds.txt"), started: true },
 		]);
 	});
 });
