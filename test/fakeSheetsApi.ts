@@ -152,6 +152,20 @@ export class FakeSheetsApi implements SheetsApi {
 				if (this.tabs.some((t) => t.title === title)) throw new Error(`이미 있는 탭: ${title}`);
 				this.tabs.push({ title, sheetId: this.nextId++, grid: [] });
 			}
+			if ("duplicateSheet" in req) {
+				const { sourceSheetId, newSheetName } = req.duplicateSheet as {
+					sourceSheetId: number;
+					newSheetName: string;
+				};
+				if (this.tabs.some((t) => t.title === newSheetName))
+					throw new Error(`이미 있는 탭: ${newSheetName}`);
+				const source = this.tabs.find((t) => t.sheetId === sourceSheetId)!;
+				this.tabs.push({
+					title: newSheetName,
+					sheetId: this.nextId++,
+					grid: source.grid.map((r) => [...r]),
+				});
+			}
 			if ("deleteSheet" in req) throw new Error("탭을 삭제하면 안 됩니다");
 			if ("deleteDimension" in req) {
 				const { range } = req.deleteDimension as {
