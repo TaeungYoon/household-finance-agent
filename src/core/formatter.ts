@@ -150,9 +150,14 @@ export function outputNotConfigured(configTab: string): string {
 	return `'${configTab}' 탭이 없어서 지출내역에만 기록하고 있어요. 출력 가계부를 쓰려면 '${configTab}' 탭을 만들어 주세요`;
 }
 
-export function outputSynced(tab: string, written: number, cleared: number): string {
+export function outputSynced(results: { tab: string; written: number; cleared: number }[]): string {
+	if (!results.length)
+		return "출력 가계부에 반영할 기록이 없어요 (출력설정의 '시작 달' 이후 기록 없음)";
+	const tabs = results.map((r) => `'${r.tab}'`).join("·");
+	const written = results.reduce((sum, r) => sum + r.written, 0);
+	const cleared = results.reduce((sum, r) => sum + r.cleared, 0);
 	const note = cleared ? ` (지워진 기록 ${cleared}줄 정리)` : "";
-	return `'${tab}' 탭에 지출내역 ${written}건을 다시 반영했어요 ✅${note}`;
+	return `${tabs} 탭에 지출내역 ${written}건을 다시 반영했어요 ✅${note}`;
 }
 
 export const NOT_EXPENSE = "지출 내역이 아닌 것 같아요. 결제 문자나 영수증 사진을 보내주세요 🙂";

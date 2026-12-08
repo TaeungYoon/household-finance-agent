@@ -6,6 +6,9 @@
  * - 출력 탭에서는 같이장부가 쓴 줄(표시 열이 표시 글자로 시작)만 지출내역 기준으로 다시 씁니다.
  *   부부가 직접 쓴 줄(수입 등)은 한 칸도 쓰지 않습니다.
  * - 분류는 `분류표` B열(가계부 분류) 대응표로 바꿉니다.
+ * - 월별 탭 (D2): `출력 탭`에 `{연}`·`{월}`이 있으면(예: `{연}-{월}` → `2027-01`) 기록을 결제한 날짜의
+ *   달 탭에 씁니다. 그 달 탭이 없으면 `양식 탭`을 복사해 만들고, `시작 달`보다 이전 기록은 출력하지 않습니다.
+ *   `{연}`·`{월}`이 없으면 예전처럼 탭 하나에 모든 기록을 씁니다.
  */
 import { SheetError, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
@@ -21,6 +24,10 @@ export interface OutputConfig {
 	markColumn: string;
 	markText: string;
 	fallbackCategory: string;
+	/** 월별 탭일 때 새 달 탭을 만들 때 복사할 탭 (부부가 만든 빈 양식) */
+	templateTab: string;
+	/** 월별 탭일 때 이 달(YYYY-MM)보다 이전 기록은 출력하지 않음. 비어 있으면 모두 출력 */
+	startMonth: string;
 	columns: { header: string; template: string }[];
 	payerMap: Record<string, string>;
 	paymentRules: { contains: string; payer: string; value: string }[];
@@ -66,6 +73,8 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 		markColumn: "",
 		markText: "",
 		fallbackCategory: "",
+		templateTab: "",
+		startMonth: "",
 		columns: [],
 		payerMap: {},
 		paymentRules: [],
@@ -84,6 +93,8 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 			else if (a === "표시 열") config.markColumn = b;
 			else if (a === "표시 글자") config.markText = b;
 			else if (a === "대응 없는 분류") config.fallbackCategory = b;
+			else if (a === "양식 탭") config.templateTab = b;
+			else if (a === "시작 달") config.startMonth = b;
 		} else if (section === "열 대응") config.columns.push({ header: a, template: b });
 		else if (section === "사용자 대응") {
 			if (b) config.payerMap[a] = b;
@@ -96,12 +107,57 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 	if (!config.columns.length) throw new OutputConfigError(`${where}의 [열 대응]이 비어 있어요`);
 	if (!config.markColumn || !config.markText)
 		throw new OutputConfigError(`${where}에 '표시 열'과 '표시 글자'를 적어 주세요`);
+	if (isMonthly(config)) {
+		if (!config.tab.includes("{연}") || !config.tab.includes("{월}"))
+			throw new OutputConfigError(
+				`${where}의 '출력 탭'에는 {연}과 {월}이 둘 다 있어야 해요 (예: {연}-{월})`,
+			);
+		if (!config.templateTab)
+			throw new OutputConfigError(`${where}에 새 달 탭을 만들 '양식 탭'을 적어 주세요`);
+		if (config.startMonth) {
+			const month = parseMonth(config.startMonth);
+			if (!month) throw new OutputConfigError(`${where}의 '시작 달'은 2026-12처럼 적어 주세요`);
+			config.startMonth = month;
+		}
+	}
 	const marker = config.columns.find((c) => c.header === config.markColumn);
 	if (!marker?.template.startsWith(config.markText))
 		throw new OutputConfigError(
 			`${where}: [열 대응]의 '${config.markColumn}' 값이 '${config.markText}'로 시작해야 같이장부 줄을 알아볼 수 있어요`,
 		);
 	return config;
+}
+
+/** `출력 탭`에 {연}이나 {월}이 있으면 월별 탭 */
+export function isMonthly(config: OutputConfig): boolean {
+	return /\{(연|월)\}/.test(config.tab);
+}
+
+/**
+ * 셀에 적힌 달 → "YYYY-MM". 시트가 "2026-12"를 날짜로 바꿔 "2026. 12. 1"처럼 보여 줘도 읽습니다.
+ * 읽을 수 없으면 null
+ */
+export function parseMonth(text: string): string | null {
+	const m = /^(\d{4})\D+(\d{1,2})(?:\D|$)/.exec(text.trim());
+	if (!m) return null;
+	const month = Number(m[2]);
+	if (month < 1 || month > 12) return null;
+	return `${m[1]}-${String(month).padStart(2, "0")}`;
+}
+
+/** 달 탭 이름: ("{연}-{월}", "2027-01") → "2027-01" */
+export function monthTabName(pattern: string, month: string): string {
+	const [year, mm] = month.split("-");
+	return pattern.replaceAll("{연}", year).replaceAll("{월}", mm);
+}
+
+/** 탭 이름이 달 탭 이름 규칙에 맞으면 그 달("YYYY-MM"), 아니면 null */
+export function monthOfTab(pattern: string, title: string): string | null {
+	const escaped = pattern.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+	const source = escaped.replace("{연}", "(?<y>\\d{4})").replace("{월}", "(?<m>\\d{2})");
+	const groups = new RegExp(`^${source}$`).exec(title)?.groups;
+	if (!groups?.y || !groups.m) return null;
+	return `${groups.y}-${groups.m}`;
 }
 
 /** 지출내역 기록 한 줄 → 출력 칸 값들 ([열 대응] 순서) */
@@ -234,8 +290,10 @@ export interface SyncResult {
 	cleared: number;
 }
 
+type SheetInfo = { title: string; sheetId: number };
+
 export class OutputSheet {
-	/** 마지막으로 읽은 출력 탭 이름 (안내 문구용, 설정을 읽기 전이면 null) */
+	/** 마지막으로 다룬 출력 탭 이름 (안내 문구용, 설정을 읽기 전이면 null) */
 	tab: string | null = null;
 
 	constructor(
@@ -247,35 +305,97 @@ export class OutputSheet {
 	/**
 	 * 출력 탭을 지출내역 기준으로 다시 씁니다. `출력설정` 탭이 없으면 null (아무것도 안 함).
 	 * records: 방금 읽은 지출내역 기록이 있으면 넘겨서 다시 읽지 않게 함
+	 * months: 월별 탭일 때 다시 쓸 달("YYYY-MM"). 없으면 기록이 있는 달과 이미 있는 달 탭 모두 (/sync)
 	 */
-	async sync(records?: LedgerRecord[]): Promise<SyncResult | null> {
-		const sheets = await this.api.listSheets(this.spreadsheetId);
+	async sync(records?: LedgerRecord[], months?: string[]): Promise<SyncResult[] | null> {
+		let sheets = await this.api.listSheets(this.spreadsheetId);
 		if (!sheets.some((s) => s.title === OUTPUT_CONFIG_TAB)) return null;
 		const config = parseOutputConfig(
 			await this.api.getValues(this.spreadsheetId, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`),
 		);
 		this.tab = config.tab;
-		const target = sheets.find((s) => s.title === config.tab);
-		if (!target)
-			throw new OutputConfigError(
-				`시트에 '${config.tab}' 탭이 없어요 ('${OUTPUT_CONFIG_TAB}' 확인)`,
-			);
-
-		const [categoryMap, ledgerRecords, table] = await Promise.all([
+		const [categoryMap, ledgerRecords] = await Promise.all([
 			this.ledger.categoryMap(),
 			records ?? this.ledger.records(),
-			this.api.getValues(this.spreadsheetId, `${quote(config.tab)}!A1:ZZ`),
 		]);
-		const ordered = [...ledgerRecords].sort(
+
+		if (!isMonthly(config)) {
+			const target = sheets.find((s) => s.title === config.tab);
+			if (!target)
+				throw new OutputConfigError(
+					`시트에 '${config.tab}' 탭이 없어요 ('${OUTPUT_CONFIG_TAB}' 확인)`,
+				);
+			return [await this.syncTab(target, ledgerRecords, config, categoryMap)];
+		}
+
+		// 월별 탭: 기록을 결제한 날짜의 달로 묶음 (시작 달 이전은 출력 안 함)
+		const byMonth = new Map<string, LedgerRecord[]>();
+		for (const r of ledgerRecords) {
+			const month = r.date.slice(0, 7);
+			if (config.startMonth && month < config.startMonth) continue;
+			byMonth.set(month, [...(byMonth.get(month) ?? []), r]);
+		}
+		const existing = sheets
+			.map((s) => monthOfTab(config.tab, s.title))
+			.filter((m): m is string => m != null);
+		const targets = [...new Set(months ?? [...byMonth.keys(), ...existing])]
+			.filter((m) => !config.startMonth || m >= config.startMonth)
+			.sort();
+
+		const results: SyncResult[] = [];
+		for (const month of targets) {
+			const title = monthTabName(config.tab, month);
+			const monthRecords = byMonth.get(month) ?? [];
+			this.tab = title;
+			if (title === config.templateTab)
+				throw new OutputConfigError(`달 탭 이름이 양식 탭('${title}')과 같아요`);
+			let target = sheets.find((s) => s.title === title);
+			if (!target) {
+				if (!monthRecords.length) continue; // 기록이 없는 달은 탭을 만들지 않음
+				sheets = await this.createMonthTab(sheets, config.templateTab, title);
+				target = sheets.find((s) => s.title === title);
+				if (!target) throw new OutputConfigError(`'${title}' 탭을 만들지 못했어요`);
+			}
+			results.push(await this.syncTab(target, monthRecords, config, categoryMap));
+		}
+		return results;
+	}
+
+	/** 양식 탭을 복사해 새 달 탭을 만들고, 바뀐 탭 목록을 돌려줌 (양식 탭 자체는 고치지 않음) */
+	private async createMonthTab(
+		sheets: SheetInfo[],
+		templateTab: string,
+		title: string,
+	): Promise<SheetInfo[]> {
+		const template = sheets.find((s) => s.title === templateTab);
+		if (!template)
+			throw new OutputConfigError(
+				`새 달 탭을 만들 '${templateTab}' 양식 탭이 없어요 ('${OUTPUT_CONFIG_TAB}' 확인)`,
+			);
+		await this.api.batchUpdate(this.spreadsheetId, [
+			{ duplicateSheet: { sourceSheetId: template.sheetId, newSheetName: title } },
+		]);
+		return this.api.listSheets(this.spreadsheetId);
+	}
+
+	/** 탭 하나를 주어진 기록으로 다시 쓰고 날짜순 정렬 */
+	private async syncTab(
+		target: SheetInfo,
+		records: LedgerRecord[],
+		config: OutputConfig,
+		categoryMap: Record<string, string>,
+	): Promise<SyncResult> {
+		const table = await this.api.getValues(this.spreadsheetId, `${quote(target.title)}!A1:ZZ`);
+		const ordered = [...records].sort(
 			(a, b) => a.date.localeCompare(b.date) || a.rowNumber - b.rowNumber,
 		);
 		const plan = planSync(
 			table,
 			ordered.map((r) => toOutputRow(r, config, categoryMap)),
-			config,
+			{ ...config, tab: target.title },
 		);
 		if (plan.writes.length) {
-			await this.api.batchUpdateValues(this.spreadsheetId, toRanges(config.tab, plan.writes));
+			await this.api.batchUpdateValues(this.spreadsheetId, toRanges(target.title, plan.writes));
 			const { startRow, endRow, startCol, endCol, dateCol } = plan.sort;
 			await this.api.batchUpdate(this.spreadsheetId, [
 				{
@@ -292,6 +412,6 @@ export class OutputSheet {
 				},
 			]);
 		}
-		return { tab: config.tab, written: plan.written, cleared: plan.cleared };
+		return { tab: target.title, written: plan.written, cleared: plan.cleared };
 	}
 }

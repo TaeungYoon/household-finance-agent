@@ -36,7 +36,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 예전 Python 버전은 C6에서 삭제됨(git 기록에만 남음). `docs/requirements.md`·`docs/progress.md`의 Ollama·`.py` 언급은 단계별 기록이라 그대로 둠.
 - PC의 `.env`는 webhook 점검용 `TELEGRAM_BOT_TOKEN`만 둠(`/deploy` 스킬이 읽음). 운영 비밀값은 Worker 비밀값, PC 개발용은 `.dev.vars`.
 - `src/core/`는 창구(텔레그램)·플랫폼과 무관하게 유지. `console`을 직접 쓰지 말고 주입받은 `log` 사용. 채팅방 상태는 `ChatData`(Durable Object 저장소)에 저장됨.
-- 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐(FR-04, FR-22). 사용자 글자는 `safeText`로 수식 실행 방지.
+- 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐이고, 월별 탭(`{연}-{월}`)이면 `양식 탭`을 복사해 새 달 탭을 만듦(FR-04, FR-22). 사용자 글자는 `safeText`로 수식 실행 방지.
 - 시트 오류는 `sheetFailure(error)`로 받아 안내하고, 그 밖의 오류는 다시 던짐.
 - 가짜 LLM(`test/fakeLlm.ts`)과 샘플은 테스트 전용. `src/`에서 import하면 배포본에 샘플 사진이 들어감.
 - `cloudflare.config.ts`의 `compatibilityDate`는 테스트 런타임 최대치(2026-11-23)를 넘기면 안 됨.

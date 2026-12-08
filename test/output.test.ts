@@ -6,6 +6,10 @@ import {
 	OUTPUT_CONFIG_TAB,
 	OutputConfigError,
 	OutputSheet,
+	isMonthly,
+	monthOfTab,
+	monthTabName,
+	parseMonth,
 	parseOutputConfig,
 	planSync,
 	toOutputRow,
@@ -155,7 +159,7 @@ describe("시트 동기화", () => {
 
 	it("지출내역 → 일일 가계부, 날짜순 정렬, 직접 쓴 수입 줄 보존", async () => {
 		const { api, sync } = setup();
-		expect(await sync()).toEqual({ tab: OUT, written: 2, cleared: 0 });
+		expect(await sync()).toEqual([{ tab: OUT, written: 2, cleared: 0 }]);
 		const rows = api
 			.tab(OUT)
 			.grid.slice(3)
@@ -173,7 +177,7 @@ describe("시트 동기화", () => {
 		await sync();
 		expect(api.tab(OUT).grid.filter((r) => r[8] === "같이장부")).toHaveLength(2);
 		api.tab(LEDGER_TAB).grid.splice(1, 1); // 맥도날드 삭제
-		expect(await sync()).toEqual({ tab: OUT, written: 1, cleared: 1 });
+		expect(await sync()).toEqual([{ tab: OUT, written: 1, cleared: 1 }]);
 		const memos = api
 			.tab(OUT)
 			.grid.slice(3)
@@ -242,5 +246,162 @@ describe("대화 흐름", () => {
 		expect((await h.say({ command: "sync" })).text).toContain("1건을 다시 반영");
 		h.api.tabs = h.api.tabs.filter((t) => t.title !== OUTPUT_CONFIG_TAB);
 		expect((await h.say({ command: "sync" })).text).toContain("탭이 없어서");
+	});
+});
+
+/** 월별 탭 출력설정: 출력 탭 {연}-{월}, 양식 탭, 시작 달 */
+const monthlyConfigRows = (start = "2026-12", template = "가계부 양식"): string[][] =>
+	DEFAULT_OUTPUT_CONFIG_ROWS.flatMap((r) =>
+		r[0] === "출력 탭"
+			? [
+					["출력 탭", "{연}-{월}"],
+					["양식 탭", template],
+					["시작 달", start],
+				]
+			: [[...r]],
+	);
+const TEMPLATE = "가계부 양식";
+/** 대시보드 + 머리글만 있는 빈 양식 */
+const templateTab = () => outputTab().slice(0, 3);
+const ledgerRow = (date: string, merchant: string, amount: string) => [
+	date,
+	"철수",
+	"카드(삼성1234)",
+	merchant,
+	"외식",
+	amount,
+	"",
+	`${date} 18:05`,
+	"철수",
+];
+const agentRows = (api: FakeSheetsApi, tab: string) =>
+	api
+		.tab(tab)
+		.grid.filter((r) => r[8] === "같이장부")
+		.map((r) => [r[1], r[5]]);
+
+describe("월별 탭 설정 (D2)", () => {
+	it("{연}-{월} → 월별 탭, 시작 달은 시트가 날짜로 바꿔 보여 줘도 읽음", () => {
+		const c = parseOutputConfig(monthlyConfigRows("2026. 12. 1"));
+		expect(isMonthly(c)).toBe(true);
+		expect(c.templateTab).toBe(TEMPLATE);
+		expect(c.startMonth).toBe("2026-12");
+		expect(isMonthly(config)).toBe(false); // 기존 설정은 예전처럼 탭 하나
+		expect(parseMonth("2026-12")).toBe("2026-12");
+		expect(parseMonth("2027/1")).toBe("2027-01");
+		expect(parseMonth("12월")).toBeNull();
+	});
+	it("달 탭 이름 만들기·알아보기 (해 바뀜 포함)", () => {
+		expect(monthTabName("{연}-{월}", "2027-01")).toBe("2027-01");
+		expect(monthTabName("가계부 {연}.{월}", "2026-12")).toBe("가계부 2026.12");
+		expect(monthOfTab("{연}-{월}", "2027-01")).toBe("2027-01");
+		expect(monthOfTab("가계부 {연}.{월}", "가계부 2026.12")).toBe("2026-12");
+		expect(monthOfTab("{연}-{월}", "가계부 양식")).toBeNull();
+		expect(monthOfTab("{연}-{월}", "일일 가계부")).toBeNull();
+	});
+	it("양식 탭이 없거나 {연}이 빠지면 알려 줌", () => {
+		const noTemplate = monthlyConfigRows().filter((r) => r[0] !== "양식 탭");
+		expect(() => parseOutputConfig(noTemplate)).toThrow(/양식 탭/);
+		const monthOnly = monthlyConfigRows().map((r) =>
+			r[0] === "출력 탭" ? ["출력 탭", "{월}월"] : r,
+		);
+		expect(() => parseOutputConfig(monthOnly)).toThrow(/\{연\}과 \{월\}/);
+		const badStart = monthlyConfigRows("내년");
+		expect(() => parseOutputConfig(badStart)).toThrow(/시작 달/);
+	});
+});
+
+describe("월별 탭 동기화 (D2)", () => {
+	const setup = (configRows = monthlyConfigRows()) => {
+		const api = new FakeSheetsApi({
+			[LEDGER_TAB]: [
+				[...LEDGER_COLUMNS],
+				ledgerRow("2026-11-28", "시험 기록", "1,000"),
+				ledgerRow("2027-01-01", "새해 떡국", "8,000"),
+				ledgerRow("2026-12-31", "송년 치킨", "20,000"),
+			],
+			[CATEGORY_TAB]: [
+				["분류", "가계부 분류"],
+				["외식", "외식/카페"],
+			],
+			[TEMPLATE]: templateTab(),
+			"2026-12": outputTab(), // 예전 '일일 가계부'를 이름만 바꾼 12월 탭 (직접 쓴 수입 줄 있음)
+			[OUTPUT_CONFIG_TAB]: configRows,
+		});
+		const sync = (months?: string[]) =>
+			new OutputSheet(api, "ID", new LedgerSheet(api, "ID")).sync(undefined, months);
+		return { api, sync };
+	};
+
+	it("/sync: 결제한 날짜의 달 탭에 따로, 새 달 탭은 양식을 복사해 만듦, 시작 달 이전은 출력 안 함", async () => {
+		const { api, sync } = setup();
+		expect(await sync()).toEqual([
+			{ tab: "2026-12", written: 1, cleared: 0 },
+			{ tab: "2027-01", written: 1, cleared: 0 },
+		]);
+		expect(agentRows(api, "2026-12")).toEqual([["2026-12-31", "송년 치킨"]]);
+		expect(agentRows(api, "2027-01")).toEqual([["2027-01-01", "새해 떡국"]]);
+		expect(api.tab("2026-12").grid[3][5]).toBe("12월 월급"); // 직접 쓴 수입 줄은 그대로
+		expect(api.tab("2027-01").grid[0]).toEqual(["", "🏡 부부 공동 일일 가계부"]); // 양식의 대시보드
+		expect(api.tab(TEMPLATE).grid).toEqual(templateTab()); // 양식 탭은 고치지 않음
+		expect(api.titles()).not.toContain("2026-11");
+		expect(api.requests.filter((r) => "duplicateSheet" in r)).toHaveLength(1);
+	});
+	it("바뀐 달만 다시 쓰기: 12월 기록은 2027-01 탭을 만들지도 건드리지도 않음", async () => {
+		const { api, sync } = setup();
+		expect(await sync(["2026-12"])).toEqual([{ tab: "2026-12", written: 1, cleared: 0 }]);
+		expect(api.titles()).not.toContain("2027-01");
+		expect(await sync(["2026-11"])).toEqual([]); // 시작 달 이전
+	});
+	it("그 달 기록을 모두 지우면 달 탭의 같이장부 줄만 비워짐", async () => {
+		const { api, sync } = setup();
+		await sync();
+		api.tab(LEDGER_TAB).grid.splice(2, 1); // 새해 떡국 삭제
+		expect(await sync(["2027-01"])).toEqual([{ tab: "2027-01", written: 0, cleared: 1 }]);
+		expect(agentRows(api, "2027-01")).toEqual([]);
+		expect(api.tab("2027-01").grid[2]).toEqual(HEAD); // 머리글·대시보드는 그대로
+	});
+	it("양식 탭이 없으면 새 달 탭을 만들 수 없다고 알려 줌", async () => {
+		const { sync } = setup(monthlyConfigRows("2026-12", "없는 양식"));
+		await expect(sync()).rejects.toThrow(/없는 양식/);
+	});
+});
+
+describe("월별 탭 대화 흐름 (D2, 해 바뀜)", () => {
+	const linkedMonthly = async () => {
+		const h = await Harness.create();
+		await h.link();
+		h.api.tabs.push(
+			{ title: TEMPLATE, sheetId: 901, grid: templateTab() },
+			{ title: OUTPUT_CONFIG_TAB, sheetId: 900, grid: monthlyConfigRows("2025-11") },
+		);
+		h.api.tab(CATEGORY_TAB).grid = [
+			["분류", "가계부 분류"],
+			["외식", "외식/카페"],
+		];
+		return h;
+	};
+
+	it("기록하면 그 달 탭이 생기고 거기에 반영", async () => {
+		const h = await linkedMonthly();
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect(done.text).toContain("기록했어요");
+		expect(done.text).not.toContain("⚠️");
+		expect(agentRows(h.api, "2025-11")).toEqual([["2025-11-30", "맥도날드"]]);
+	});
+	it("해가 바뀐 뒤(1/2) 보낸 12/31 결제 문자 → 지난해 12월 탭", async () => {
+		const h = await linkedMonthly();
+		h.at = new Date("2026-01-02T01:00:00Z"); // 서울 1/2 10:00
+		const text = sample("card_mcdonalds.txt").replace("11/30", "12/31");
+		const done = await h.press(await h.say(text), "✅");
+		expect(done.text).toContain("기록했어요");
+		expect(done.text).not.toContain("⚠️");
+		expect(agentRows(h.api, "2025-12")).toEqual([["2025-12-31", "맥도날드"]]);
+		expect(h.api.titles()).not.toContain("2026-01");
+	});
+	it("/sync: 반영한 달 탭 이름을 알려 줌", async () => {
+		const h = await linkedMonthly();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect((await h.say({ command: "sync" })).text).toContain("'2025-11' 탭에 지출내역 1건");
 	});
 });

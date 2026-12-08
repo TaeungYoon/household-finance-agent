@@ -115,9 +115,10 @@ export class Agent {
 		return null;
 	}
 
-	/** 기록·삭제 뒤 출력 가계부 반영 (D1). 실패해도 기록은 그대로, 안내 문구만 돌려줌 */
-	private syncOutput(data: ChatData, records: LedgerRecord[]): Promise<string> {
-		return syncAfterChange(this.deps.sheetsApi, this.sheet(data), records, this.deps.log);
+	/** 기록·삭제 뒤 출력 가계부 반영 (D1). 실패해도 기록은 그대로, 안내 문구만 돌려줌.
+	 *  date: 기록·삭제한 결제 날짜 (월별 탭이면 그 달 탭만 다시 씀, D2) */
+	private syncOutput(data: ChatData, records: LedgerRecord[], date: string): Promise<string> {
+		return syncAfterChange(this.deps.sheetsApi, this.sheet(data), records, date, this.deps.log);
 	}
 
 	private async report(): Promise<Reply> {
@@ -448,7 +449,7 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
-		const outputNote = await this.syncOutput(data, records);
+		const outputNote = await this.syncOutput(data, records, draft.date!);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
 		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}` };
@@ -473,7 +474,7 @@ export class Agent {
 			return { text: sheetFailure(error).message };
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "deleted_original");
-		const outputNote = await this.syncOutput(data, records);
+		const outputNote = await this.syncOutput(data, records, target.date);
 		return {
 			text:
 				`원래 내역(${fmt.shortDay(target.date, today)} ${target.merchantItems} ${fmt.won(target.amount)})을 지웠어요 🗑\n` +
