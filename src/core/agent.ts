@@ -136,8 +136,20 @@ export class Agent {
 
 	/** 기록·삭제 뒤 출력 가계부 반영 (D1). 실패해도 기록은 그대로, 안내 문구만 돌려줌.
 	 *  date: 기록·삭제한 결제 날짜 (월별 탭이면 그 달 탭만 다시 씀, D2) */
-	private syncOutput(data: ChatData, records: LedgerRecord[], date: string): Promise<string> {
-		return syncAfterChange(this.deps.sheetsApi, this.sheet(data), records, date, this.deps.log);
+	private syncOutput(
+		data: ChatData,
+		records: LedgerRecord[],
+		date: string,
+		kind: "expense" | "income" = "expense",
+	): Promise<string> {
+		return syncAfterChange(
+			this.deps.sheetsApi,
+			this.sheet(data),
+			records,
+			date,
+			this.deps.log,
+			kind,
+		);
 	}
 
 	private async report(): Promise<Reply> {
@@ -453,10 +465,16 @@ export class Agent {
 					// EX-06: 중복인지는 사용자가 정함
 					if (pending.trace) pending.trace.duplicateAsked = true;
 					return {
-						text: fmt.duplicateQuestion(similar, clock.date),
+						text: fmt.duplicateQuestion(similar, clock.date, income),
 						choices: [
-							{ label: "같은 결제예요 → 기록 안 함", action: `dupsame:${pending.draftId}` },
-							{ label: "다른 결제예요 → 기록", action: `dupdiff:${pending.draftId}` },
+							{
+								label: income ? "같은 입금이에요 → 기록 안 함" : "같은 결제예요 → 기록 안 함",
+								action: `dupsame:${pending.draftId}`,
+							},
+							{
+								label: income ? "다른 입금이에요 → 기록" : "다른 결제예요 → 기록",
+								action: `dupdiff:${pending.draftId}`,
+							},
 						],
 					};
 				}
@@ -471,12 +489,12 @@ export class Agent {
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
 		if (income) {
-			// 출력 가계부(월별 탭) 반영은 E3에서. 지금 출력은 지출내역만 다룸
 			let done = "수입 기록했어요 ✅";
 			if (draft.date !== clock.date)
 				done += ` (${fmt.shortDay(draft.date, clock.date)} 수입으로 기록)`;
 			const month = monthTotalOf(records, draft.date!.slice(0, 7));
-			return { text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}` };
+			const note = await this.syncOutput(data, records, draft.date!, "income"); // E3
+			return { text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}${note}` };
 		}
 		const total = dailyTotalOf(records, clock.date);
 		const outputNote = await this.syncOutput(data, records, draft.date!);
