@@ -51,6 +51,16 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 | R3 | 리팩토링 3: 오류 상황 보강 | ✅ 완료 (PR #20, R2와 함께 배포) | 처리 도중 재시작된 입력은 다시 처리하지 않고 확인 요청(중복 기록 방지), `ALLOWED_USERS` 설정 오류 때 webhook 200(재전송 반복 방지, 실행 기록에 남김), Durable Object 연결 타입(`DurableObjectNamespace<ChatRoom>`). vitest 198개 |
 
 
+### 다음에 할 일: 수입 기록 적용 (2026-12-10 기록)
+E1~E3(PR #30~#32) 코드는 끝났고, 아래는 집 PC에서 할 일입니다. 순서대로 하고 끝나면 [x]로 바꿉니다.
+- [ ] 1. PR #32 머지 → `git checkout main && git pull`
+- [ ] 2. `npm test` (Cloudflare 로그인 상태). Codespace에서는 Workers 전용 테스트 2개 파일(index, usage)을 못 돌렸음. 기대: 모두 통과(약 250개)
+- [ ] 3. (선택) `npm run dev` 켠 뒤 `node scripts/check-extraction.ts --model @cf/meta/llama-4-scout-17b-16e-instruct` → 새 샘플 3개(`deposit_kb_salary`, `deposit_shinhan_transfer`, `income_salary_chat`)를 실제 AI가 맞히는지
+- [ ] 4. 배포: `/deploy` (확인 후)
+- [ ] 5. 운영 시트 적용 (직접, `setup-cloudflare.md` 8-2): `분류표` C1 `수입 분류`·D1 `가계부 분류`와 그 아래 대응, `출력설정` 구분 `지출` → `{구분}`, 필요하면 `[결제수단 대응]`에 `입금 | | (이체 표기)`·`[기본]`에 `대응 없는 수입 분류`, 직접 쓴 수입 줄 정리(봇으로 다시 기록할 것만)
+- [ ] 6. 실제 확인: 월급 입금 문자 붙여 넣기 → [✅ 기록] → `수입내역` 탭·그 달 탭 `수입` 줄, `/sync`가 "지출 a건·수입 b건". 체크리스트 ⑮ 기록
+- [ ] 7. 입금 문자가 규칙으로 안 읽히면(확인 카드가 늦게 나오거나 `/report`에 `입금 문자`가 아니라 `그 밖의 문자`로 잡힘) 이름·계좌·잔액을 가린 문자를 Claude에게 주고 `depositParser.ts` 규칙 맞추기 (`fix/…` 브랜치)
+
 ### 리팩토링 남은 단계 (2026-12-06 구조 점검)
 | 단계 | 내용 | 동작 변화 |
 |---|---|---|
