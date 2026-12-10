@@ -211,6 +211,23 @@ describe("수입 추출 (E2)", () => {
 			["date"],
 		]);
 	});
+	it("'월급 380만원' → 모델이 수입에 is_expense false로 답해도 기록 대상 (실제 llama-4-scout에서 나옴)", async () => {
+		const llm = new ScriptedLLM([
+			toLlmOutput({ is_expense: false, kind: "income", amount: 380, category: "급여" }),
+		]);
+		const out = await new Extractor(llm).extract({
+			today: TODAY,
+			categories: CATEGORIES,
+			text: "월급 380만원 들어왔어 🎉",
+		});
+		const d = out.draft;
+		expect([d.is_expense, d.kind, d.amount, d.missing_fields]).toEqual([
+			true,
+			"income",
+			3_800_000,
+			["date"],
+		]);
+	});
 	it("수입은 결제수단·카드 끝자리·취소 없음", () => {
 		const d = normalize(
 			parseDraft({
@@ -314,6 +331,17 @@ describe("core 규칙", () => {
 			CATEGORIES,
 		);
 		expect([d.is_expense, d.missing_fields.includes("amount")]).toEqual([true, true]);
+	});
+	it("수입인데 is_expense가 false여도 금액이 있으면 기록 대상, 금액이 없으면 아님", () => {
+		const d = normalize(
+			parseDraft({ is_expense: false, kind: "income", amount: 3800000, category: "급여" }),
+			CATEGORIES,
+		);
+		expect([d.is_expense, d.missing_fields]).toEqual([true, ["date"]]);
+		expect(
+			normalize(parseDraft({ is_expense: false, kind: "income", category: "급여" }), CATEGORIES)
+				.is_expense,
+		).toBe(false);
 	});
 	it("스키마: 모든 칸 필수, null 허용 없음", () => {
 		const schema = buildSchema(CATEGORIES) as {

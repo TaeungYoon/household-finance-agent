@@ -31,7 +31,8 @@ export const SYSTEM_PROMPT = `너는 부부 공동 가계부를 돕는 지출·�
 규칙:
 1. 확실하지 않은 값은 절대 추측하지 않는다. 모르는 글자 값은 빈 문자열 ""로, 모르는 금액은 0으로,
    분류를 모르면 "모름"으로 둔다.
-2. 지출(결제·승인취소·환불)이나 수입(월급·상여·용돈·이자 등 받은 돈, 은행 입금 알림)이 아니면 is_expense를 false로 한다.
+2. is_expense는 '가계부에 기록할 내용인가'를 뜻한다. 지출(결제·승인취소·환불)과 수입(월급·상여·용돈·이자 등 받은 돈,
+   은행 입금 알림)은 모두 기록할 내용이므로 is_expense를 true로 한다. 수입도 true다. 둘 다 아니면 false로 한다.
    내가 보낸 이체·출금, 잔액 안내, 일상 대화는 기록 대상이 아니다.
 3. amount는 최종 결제 금액(영수증은 합계·총액·결제금액·받을금액), 수입은 받은 금액을 원 단위 정수로 쓴다.
    쉼표와 '원'은 빼고, 항상 양수로 쓴다. 만 단위는 원 단위로 바꾼다(380만원 → 3800000).
@@ -182,6 +183,7 @@ export function toLlmOutput(
  * - 금액·결제수단·품목이 하나도 없으면 지출 내역이 아님
  * - 분류표에 없는 분류는 '모름' (추측 금지, 시트와 일치). 수입은 수입 분류표 기준
  * - 수입은 결제수단·카드 끝자리·취소가 없음 (E2)
+ * - 금액이 있는 수입은 기록 대상 (작은 모델이 is_expense를 '지출인가?'로 읽어 수입에 false를 답하는 경우)
  * - 지출인데 날짜·금액·분류가 비어 있으면 missing_fields에 넣어 되묻게 함
  */
 export function normalize(
@@ -191,7 +193,13 @@ export function normalize(
 ): ExpenseDraft {
 	const draft: ExpenseDraft =
 		input.kind === "income"
-			? { ...input, transaction_type: "approval", payment_method: "unknown", card_last4: null }
+			? {
+					...input,
+					is_expense: input.is_expense || (input.amount ?? 0) > 0,
+					transaction_type: "approval",
+					payment_method: "unknown",
+					card_last4: null,
+				}
 			: input;
 	if (
 		draft.is_expense &&
@@ -228,7 +236,8 @@ const contextLines = (today: string, categories: string[], income: readonly stri
 /** 직접 쓴 글의 만 단위 금액이 하나뿐이면 그 값을 믿음 (작은 모델이 '380만원'을 380으로 읽는 경우, E2) */
 function fixKoreanAmount(draft: ExpenseDraft, text: string): ExpenseDraft {
 	const found = [...new Map(koreanAmounts(text).map((k) => [k.value, k])).values()];
-	if (!draft.is_expense || found.length !== 1 || draft.amount === found[0].value) return draft;
+	const recordable = draft.is_expense || draft.kind === "income";
+	if (!recordable || found.length !== 1 || draft.amount === found[0].value) return draft;
 	return {
 		...draft,
 		amount: found[0].value,
