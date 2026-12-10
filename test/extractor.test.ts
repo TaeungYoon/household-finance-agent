@@ -2,7 +2,12 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 import coupang from "../samples/card_coupang.txt?raw";
 import coupangCancel from "../samples/card_coupang_cancel.txt?raw";
 import mcdonalds from "../samples/card_mcdonalds.txt?raw";
-import { DEFAULT_CATEGORIES, UNKNOWN_CATEGORY } from "../src/core/categories.ts";
+import depositKb from "../samples/deposit_kb_salary.txt?raw";
+import {
+	DEFAULT_CATEGORIES,
+	DEFAULT_INCOME_CATEGORIES,
+	UNKNOWN_CATEGORY,
+} from "../src/core/categories.ts";
 import { compare } from "../src/core/evaluation.ts";
 import {
 	buildSchema,
@@ -59,8 +64,8 @@ class ScriptedLLM implements LLMClient {
 }
 
 describe("샘플 전체 (가짜 LLM)", () => {
-	it("8개 모두 정답과 일치", async () => {
-		expect(expectations).toHaveLength(8);
+	it("11개 모두 정답과 일치", async () => {
+		expect(expectations).toHaveLength(11);
 		const extractor = new Extractor(fake());
 		for (const e of expectations) {
 			const input = e.input.endsWith(".png")
@@ -150,6 +155,90 @@ describe("시나리오별 추출", () => {
 		const { category: _a, missing_fields: _b, ...restFirst } = first;
 		const { category: _c, missing_fields: _d, ...restRevised } = revised;
 		expect(restRevised).toEqual(restFirst);
+	});
+});
+
+describe("수입 추출 (E2)", () => {
+	const INCOME = [...DEFAULT_INCOME_CATEGORIES];
+	it("입금 문자는 규칙으로 읽고 LLM에는 수입 분류만", async () => {
+		const llm = fake();
+		const out = await new Extractor(llm).extract({
+			today: TODAY,
+			categories: CATEGORIES,
+			incomeCategories: INCOME,
+			text: depositKb,
+		});
+		expect(out.model).toBe("규칙+fake");
+		expect(llm.requests.map((r) => r.purpose)).toEqual(["categorize"]);
+		expect(llm.requests[0].system).toContain("수입 분류기");
+		expect(JSON.stringify(llm.requests[0].jsonSchema)).toContain("급여");
+		expect(JSON.stringify(llm.requests[0].jsonSchema)).not.toContain("외식");
+		const d = out.draft;
+		expect([d.kind, d.amount, d.category, d.card_issuer, d.payment_method]).toEqual([
+			"income",
+			3_800_000,
+			"급여",
+			"국민",
+			"unknown",
+		]);
+	});
+	it("분류를 지출 분류로 답하면 모름 (수입 분류표 기준)", async () => {
+		const llm = new ScriptedLLM([{ category: "외식" }]);
+		const out = await new Extractor(llm).extract({
+			today: TODAY,
+			categories: CATEGORIES,
+			text: depositKb,
+		});
+		expect([out.draft.category, out.draft.missing_fields]).toEqual([
+			UNKNOWN_CATEGORY,
+			["category"],
+		]);
+	});
+	it("'월급 380만원' → LLM, 모델이 380으로 읽어도 만 단위로 바로잡음", async () => {
+		const llm = new ScriptedLLM([
+			toLlmOutput({ is_expense: true, kind: "income", amount: 380, category: "급여" }),
+		]);
+		const out = await new Extractor(llm).extract({
+			today: TODAY,
+			categories: CATEGORIES,
+			text: "월급 380만원 들어왔어",
+		});
+		const d = out.draft;
+		expect([d.kind, d.amount, d.evidence.amount, d.missing_fields]).toEqual([
+			"income",
+			3_800_000,
+			"380만원",
+			["date"],
+		]);
+	});
+	it("수입은 결제수단·카드 끝자리·취소 없음", () => {
+		const d = normalize(
+			parseDraft({
+				is_expense: true,
+				kind: "income",
+				transaction_type: "cancel",
+				date: TODAY,
+				amount: 1000,
+				payment_method: "card",
+				card_last4: "1234",
+				category: "이자",
+			}),
+			CATEGORIES,
+			INCOME,
+		);
+		expect([d.transaction_type, d.payment_method, d.card_last4, d.category]).toEqual([
+			"approval",
+			"unknown",
+			null,
+			"이자",
+		]);
+	});
+	it("스키마에 kind와 두 분류표", () => {
+		const schema = JSON.stringify(buildSchema(CATEGORIES, INCOME));
+		expect(schema).toContain('"kind"');
+		expect(schema).toContain("급여");
+		expect(schema).toContain("외식");
+		expect(SYSTEM_PROMPT).toContain('"kind": "income"');
 	});
 });
 

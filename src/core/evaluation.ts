@@ -6,6 +6,7 @@ import { type ExpenseDraft, parseDraft } from "./models.ts";
 
 export const KEY_FIELDS = [
 	"is_expense",
+	"kind",
 	"transaction_type",
 	"date",
 	"amount",

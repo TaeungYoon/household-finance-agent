@@ -1,7 +1,7 @@
 /** 대화 흐름 테스트 */
 import { describe, expect, it } from "vite-plus/test";
 import { DRAFT_TTL_MS } from "../src/core/agent.ts";
-import { CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
+import { CATEGORY_TAB, INCOME_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
 import {
 	type LLMClient,
 	type LLMRequest,
@@ -365,5 +365,141 @@ describe("오래된 확인 카드 정리 (R1)", () => {
 		for (const d of Object.values(h.data.drafts)) delete d.createdAt;
 		h.at = later(DRAFT_TTL_MS + 60_000);
 		expect((await h.press(card, "✅")).text).toContain("기록했어요");
+	});
+});
+
+describe("수입 기록 (E2)", () => {
+	const incomeRows = (h: Harness) => h.api.tab(INCOME_TAB).grid.slice(1);
+
+	it("입금 문자 → 수입 확인 카드 → 수입내역 탭에 기록 → 이번 달 수입", async () => {
+		const h = await linked();
+		const card = await h.say(sample("deposit_kb_salary.txt"));
+		expect(card.text).toContain("💰 수입으로 이렇게 기록할까요");
+		expect(card.text).toContain("🏦 입금(국민)");
+		expect(card.text).toContain("💼 ○○전자급여");
+		expect(card.text).toContain("📌 오늘이 아닌 11/25 수입이에요.");
+		expect(h.api.titles()).not.toContain(INCOME_TAB); // 기록 전에는 탭을 만들지 않음
+		expect((await h.press(card, "✅")).text).toBe(
+			"수입 기록했어요 ✅ (11/25 수입으로 기록)\n11월 수입: 3,800,000원 (철수 3,800,000 / 영희 0)",
+		);
+		expect(incomeRows(h)).toEqual([
+			[
+				"2025-11-25",
+				"철수",
+				"입금(국민)",
+				"○○전자급여",
+				"급여",
+				"3,800,000",
+				"3,800,000 / 11/25 09:01 / ○○전자급여",
+				"2025-11-30 18:05",
+				"철수",
+			],
+		]);
+		expect(h.ledgerRows()).toEqual([]); // 지출내역에는 안 들어감
+	});
+	it("수입은 오늘 총지출에 안 섞이고, 지출은 수입 합계에 안 섞임", async () => {
+		const h = await linked();
+		const ask = await h.say(sample("deposit_shinhan_transfer.txt"), YEONGHUI);
+		await h.press(await h.press(ask, "용돈", YEONGHUI), "✅", YEONGHUI);
+		expect((await h.press(await h.say(sample("card_mcdonalds.txt")), "✅")).text).toContain(
+			"오늘 총지출: 10,000원 (철수 10,000 / 영희 0)",
+		);
+	});
+	it("분류를 모르면 수입 분류 버튼으로 묻기", async () => {
+		const h = await linked();
+		const ask = await h.say(sample("deposit_shinhan_transfer.txt"), YEONGHUI);
+		expect(ask.text).toContain("어떤 수입인지 모르겠어요");
+		expect(ask.choices!.map((c) => c.label)).toEqual([
+			"급여",
+			"상여",
+			"용돈",
+			"이자",
+			"환급",
+			"기타 수입",
+			"❌ 취소",
+		]);
+		const card = await h.press(ask, "용돈", YEONGHUI);
+		expect(card.text).toContain("🏷 용돈");
+		expect((await h.press(card, "✅", YEONGHUI)).text).toContain(
+			"11월 수입: 500,000원 (철수 0 / 영희 500,000)",
+		);
+		expect(incomeRows(h)[0].slice(1, 6)).toEqual([
+			"영희",
+			"입금(신한)",
+			"홍길동",
+			"용돈",
+			"500,000",
+		]);
+	});
+	it("분류표 C열의 수입 분류를 버튼으로 씀", async () => {
+		const h = await linked();
+		h.api.tab(CATEGORY_TAB).grid[0][2] = "수입 분류";
+		h.api.tab(CATEGORY_TAB).grid.forEach((row, i) => {
+			if (i > 0) row[2] = "";
+		});
+		h.api.tab(CATEGORY_TAB).grid[1][2] = "부업";
+		const ask = await h.say(sample("deposit_shinhan_transfer.txt"));
+		expect(ask.choices!.map((c) => c.label)).toEqual(["부업", "❌ 취소"]);
+	});
+	it("'월급 380만원 들어왔어' → 날짜 묻기 → 기록", async () => {
+		const h = await linked();
+		const ask = await h.say(sample("income_salary_chat.txt"));
+		expect(ask.text).toContain("언제 받은 돈인가요");
+		const card = await h.say("오늘");
+		expect(card.text).toContain("💰 3,800,000원");
+		expect(card.text).not.toContain("⚠️ 금액이 근거"); // '380만원'도 같은 금액으로 봄
+		expect((await h.press(card, "✅")).text).toBe(
+			"수입 기록했어요 ✅\n11월 수입: 3,800,000원 (철수 3,800,000 / 영희 0)",
+		);
+		expect(incomeRows(h)[0].slice(0, 6)).toEqual([
+			"2025-11-30",
+			"철수",
+			"입금",
+			"",
+			"급여",
+			"3,800,000",
+		]);
+	});
+	it("같은 날·같은 금액 수입은 중복인지 물어봄", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
+		const dup = await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
+		expect(dup.text).toContain("같은 결제인가요");
+		await h.press(dup, "같은 결제예요");
+		expect(incomeRows(h)).toHaveLength(1);
+	});
+	it("수정: 지출 → 수입 (분류는 수입 분류로 다시 묻고, 카드사는 은행이 아님)", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		await h.press(card, "✏️");
+		const ask = await h.say("이건 수입이야");
+		expect(ask.text).toContain("어떤 수입인지 모르겠어요");
+		expect(ask.text).toContain("🏦 입금");
+		expect(ask.text).not.toContain("입금(삼성)");
+		const done = await h.press(await h.press(ask, "환급"), "✅");
+		expect(done.text).toContain("11월 수입: 10,000원");
+		expect(h.ledgerRows()).toEqual([]);
+		expect(incomeRows(h)[0][4]).toBe("환급");
+	});
+	it("수정: 수입 → 지출", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("deposit_kb_salary.txt")), "✏️");
+		const ask = await h.say("지출이야");
+		expect(ask.text).toContain("품목(분류)을 잘 모르겠어요");
+		expect(ask.choices![0].label).toBe("장보기");
+		await h.press(await h.press(ask, "기타"), "✅");
+		expect(h.ledgerRows()[0][5]).toBe("3,800,000");
+		expect(h.api.titles()).not.toContain(INCOME_TAB);
+	});
+	it("사용 기록: 입금 문자는 deposit_text", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
+		expect((await h.usage.read()).at(-1)!.source).toBe("deposit_text");
+	});
+	it("확인 질문 중에 입금 문자가 오면 새 내역으로 처리", async () => {
+		const h = await linked();
+		await h.say(sample("income_salary_chat.txt")); // 날짜 묻는 중
+		const card = await h.say(sample("deposit_kb_salary.txt"));
+		expect(card.text).toContain("○○전자급여");
 	});
 });

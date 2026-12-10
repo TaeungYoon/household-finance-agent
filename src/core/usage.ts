@@ -6,7 +6,7 @@
  */
 
 export interface DraftTrace {
-	source: "card_text" | "text" | "receipt";
+	source: "card_text" | "deposit_text" | "text" | "receipt";
 	model: string;
 	extractSeconds: number;
 	startedAt: string; // ISO
@@ -141,9 +141,15 @@ const TARGET_RATIO = 0.8;
 const MIN_RECORDS = 10;
 const TARGET_DAYS = 14;
 /** 처리 시간 목표 (요구사항 NFR-01, C2단계 확정) */
-const TIME_TARGETS: Record<string, number> = { card_text: 5, text: 15, receipt: 30 };
+const TIME_TARGETS: Record<string, number> = {
+	card_text: 5,
+	deposit_text: 5,
+	text: 15,
+	receipt: 30,
+};
 const SOURCE_LABELS: Record<string, string> = {
 	card_text: "카드 문자",
+	deposit_text: "입금 문자",
 	text: "그 밖의 문자",
 	receipt: "영수증 사진",
 };

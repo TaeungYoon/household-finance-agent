@@ -15,10 +15,11 @@ export function shortDay(date: string | null, today: string): string {
 	return y === Number(today.slice(0, 4)) ? `${m}/${d}` : date;
 }
 
-/** 초안 요약 2~3줄. 모르는 값은 ❓ (FR-10). */
+/** 초안 요약 2~3줄. 모르는 값은 ❓ (FR-10). 수입은 🏦 입금 계좌, 💼 보낸 곳 (E2) */
 export function summary(draft: ExpenseDraft, payer: string, today: string): string {
+	const income = draft.kind === "income";
 	const when = shortDay(draft.date, today) + (draft.time ? ` ${draft.time}` : "");
-	const payIcon = { card: "💳", cash: "💵", unknown: "💰" }[draft.payment_method];
+	const payIcon = income ? "🏦" : { card: "💳", cash: "💵", unknown: "💰" }[draft.payment_method];
 	let amount = draft.amount != null ? won(draft.amount) : UNKNOWN_MARK;
 	if (draft.transaction_type === "cancel" && draft.amount != null)
 		amount = `-${amount} (결제 취소)`;
@@ -27,7 +28,7 @@ export function summary(draft: ExpenseDraft, payer: string, today: string): stri
 
 	const lines = [
 		`📅 ${when}  👤 ${payer}  ${payIcon} ${paymentLabel(draft)}`,
-		`🏪 ${place}  🏷 ${category}  💰 ${amount}`,
+		`${income ? "💼" : "🏪"} ${place}  🏷 ${category}  💰 ${amount}`,
 	];
 	const evidence = [...new Set(Object.values(draft.evidence))].map((p) => `"${p}"`).join(" · ");
 	if (evidence) lines.push(`근거: ${evidence}`);
@@ -36,9 +37,12 @@ export function summary(draft: ExpenseDraft, payer: string, today: string): stri
 
 /** 기록 전 확인 카드 (FR-12) + 날짜 확인(EX-04)·금액 확인(EX-11) 안내. */
 export function confirmCard(draft: ExpenseDraft, payer: string, today: string): string {
-	let text = "이렇게 기록할까요?\n" + summary(draft, payer, today);
+	const income = draft.kind === "income";
+	let text =
+		(income ? "💰 수입으로 이렇게 기록할까요?\n" : "이렇게 기록할까요?\n") +
+		summary(draft, payer, today);
 	if (draft.date != null && draft.date !== today)
-		text += `\n📌 오늘이 아닌 ${shortDay(draft.date, today)} 지출이에요.`;
+		text += `\n📌 오늘이 아닌 ${shortDay(draft.date, today)} ${income ? "수입" : "지출"}이에요.`;
 	if (!amountMatchesEvidence(draft.amount, draft.evidence.amount)) {
 		text += "\n⚠️ 금액이 근거 문구의 숫자와 달라요. 금액을 한 번 더 확인해 주세요.";
 	}
@@ -54,6 +58,12 @@ const QUESTIONS: Record<AskField, string> = {
 		"품목(분류)을 잘 모르겠어요. 무엇을 구매하셨나요?\n아래에서 고르거나 직접 입력해 주세요. (예: 아이 실내화)",
 };
 
+const INCOME_QUESTIONS: Record<AskField, string> = {
+	amount: QUESTIONS.amount,
+	date: "날짜를 못 읽었어요. 언제 받은 돈인가요? (예: 오늘, 어제, 11/25)",
+	category: "어떤 수입인지 모르겠어요.\n아래에서 고르거나 직접 입력해 주세요. (예: 월급)",
+};
+
 /** 빠진 값 하나만 묻습니다 (EX-02, EX-03). */
 export function askField(
 	field: AskField,
@@ -61,7 +71,8 @@ export function askField(
 	payer: string,
 	today: string,
 ): string {
-	return summary(draft, payer, today) + "\n\n" + QUESTIONS[field];
+	const questions = draft.kind === "income" ? INCOME_QUESTIONS : QUESTIONS;
+	return summary(draft, payer, today) + "\n\n" + questions[field];
 }
 
 export function retryField(field: AskField): string {
@@ -105,6 +116,15 @@ export function dailyTotalText(total: DailyTotal, payers: string[]): string {
 	const names = [...new Set([...payers, ...Object.keys(total.byPayer)])];
 	const detail = names.map((n) => `${n} ${comma(total.byPayer[n] ?? 0)}`).join(" / ");
 	return `오늘 총지출: ${won(total.total)} (${detail})`;
+}
+
+/** 한 달 수입 합계 (E2). total.day는 "YYYY-MM". 올해가 아니면 연도도 보여 줍니다 */
+export function monthIncomeText(total: DailyTotal, payers: string[], today: string): string {
+	const names = [...new Set([...payers, ...Object.keys(total.byPayer)])];
+	const detail = names.map((n) => `${n} ${comma(total.byPayer[n] ?? 0)}`).join(" / ");
+	const [y, m] = total.day.split("-").map(Number);
+	const label = y === Number(today.slice(0, 4)) ? `${m}월` : `${y}년 ${m}월`;
+	return `${label} 수입: ${won(total.total)} (${detail})`;
 }
 
 // ── 온보딩 (FR-01~03) ──────────────────────────────────────────────
@@ -160,7 +180,8 @@ export function outputSynced(results: { tab: string; written: number; cleared: n
 	return `${tabs} 탭에 지출내역 ${written}건을 다시 반영했어요 ✅${note}`;
 }
 
-export const NOT_EXPENSE = "지출 내역이 아닌 것 같아요. 결제 문자나 영수증 사진을 보내주세요 🙂";
+export const NOT_EXPENSE =
+	"지출 내역이 아닌 것 같아요. 결제·입금 문자나 영수증 사진, 또는 '월급 380만원 들어왔어'처럼 보내주세요 🙂";
 export const LLM_FAILED = "지금 처리하지 못했어요. 잠시 후 다시 보내주세요.";
 export const EXPIRED = "만료된 요청이에요. 다시 보내주세요.";
 export const ASK_CORRECTION =

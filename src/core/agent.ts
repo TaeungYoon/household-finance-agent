@@ -10,12 +10,14 @@
  *   → 빠진 값을 하나씩 묻기 (금액 → 날짜 → 분류, EX-02·EX-03)
  *   → 확인 카드 (날짜·금액 확인 안내 EX-04·EX-11, 승인취소는 처리 방법 선택 EX-05)
  *   → [기록] 누르면 중복 후보 확인 (EX-06) → 시트에 기록 → 오늘 총지출
+ * 수입(E2): 입금 문자·"월급 380만원 들어왔어" → 같은 흐름 → `수입내역` 탭에 기록 → 그 달 수입 합계
  */
 import { parseAmountAnswer, parseDateAnswer } from "./answers.ts";
 import { type ChatData, dropDraft, type PendingDraft, pruneDrafts } from "./chatData.ts";
 import { parseCardMessage } from "./cardParser.ts";
-import { UNKNOWN_CATEGORY } from "./categories.ts";
+import { DEFAULT_INCOME_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
 import { nowIn } from "./dates.ts";
+import { parseDepositMessage } from "./depositParser.ts";
 import { type Extractor, normalize } from "./extractor.ts";
 import * as fmt from "./formatter.ts";
 import { SheetError, sheetFailure, type SheetsApi } from "./google.ts";
@@ -30,7 +32,7 @@ import {
 } from "./models.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
 import { syncAfterChange, syncCommand } from "./outputSync.ts";
-import { dailyTotalOf, LedgerSheet } from "./sheets.ts";
+import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
 
@@ -51,6 +53,13 @@ export interface AgentDeps {
 }
 
 const ASK_ORDER = ["amount", "date", "category"] as const;
+
+/** 수입 분류 (예전에 저장된 초안에는 없음 → 기본) */
+const incomeOf = (p: PendingDraft) => p.incomeCategories ?? [...DEFAULT_INCOME_CATEGORIES];
+/** 이 초안의 분류 버튼 목록: 지출이면 지출 분류, 수입이면 수입 분류 */
+const choicesOf = (p: PendingDraft) => (p.draft.kind === "income" ? incomeOf(p) : p.categories);
+/** 사용자 수정 반영 뒤 정리 (지출·수입 분류표 기준) */
+const tidy = (p: PendingDraft, d: ExpenseDraft) => normalize(d, p.categories, incomeOf(p));
 
 export class Agent {
 	private readonly payers: string[];
@@ -74,6 +83,13 @@ export class Agent {
 		return new LedgerSheet(this.deps.sheetsApi, data.link.sheetId, data.link.ledgerTab);
 	}
 
+	/** `수입내역` 탭 (없으면 새로 만듦, E2) */
+	private async incomeSheet(data: ChatData): Promise<LedgerSheet> {
+		const id = this.sheet(data).spreadsheetId;
+		await ensureIncomeTab(this.deps.sheetsApi, id);
+		return new LedgerSheet(this.deps.sheetsApi, id, INCOME_TAB);
+	}
+
 	// ── 입구 ────────────────────────────────────────────────────
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
 		const payer = this.deps.allowedUsers[msg.userKey];
@@ -93,9 +109,12 @@ export class Agent {
 			];
 		if (!data.link) return [welcome(data)]; // 시트가 없으면 첫 메시지에 온보딩 (FR-01)
 
+		const today = this.clock().date;
 		const isNewExpense =
 			msg.image != null ||
-			(msg.text != null && parseCardMessage(msg.text, this.clock().date) != null);
+			(msg.text != null &&
+				(parseCardMessage(msg.text, today) != null ||
+					parseDepositMessage(msg.text, today) != null));
 		if (!isNewExpense && msg.text) {
 			if (data.awaitingField) return [await this.answerField(msg.text, data)];
 			if (data.awaitingCorrection) return [await this.correct(msg.text, data)];
@@ -130,8 +149,9 @@ export class Agent {
 		if (msg.text == null && msg.image == null) return { text: fmt.NOT_EXPENSE };
 		const clock = this.clock();
 		let categories: string[];
+		let incomeCategories: string[];
 		try {
-			categories = await this.sheet(data).categories();
+			({ expense: categories, income: incomeCategories } = await this.sheet(data).categorySets());
 		} catch (error) {
 			return { text: sheetFailure(error).message };
 		}
@@ -139,17 +159,18 @@ export class Agent {
 		const startedAt = new Date(clock.ms).toISOString();
 		let result;
 		try {
+			const input = { today: clock.date, categories, incomeCategories };
 			result = msg.image
-				? await this.deps.extractor.extract({ today: clock.date, categories, image: msg.image })
-				: await this.deps.extractor.extract({ today: clock.date, categories, text: msg.text });
+				? await this.deps.extractor.extract({ ...input, image: msg.image })
+				: await this.deps.extractor.extract({ ...input, text: msg.text });
 		} catch (error) {
 			if (!(error instanceof LLMError)) throw error;
 			await this.early(msg.chatKey, "llm_failed", source, 0, "");
 			return { text: fmt.LLM_FAILED }; // EX-08
 		}
-		// 규칙으로 읽은 카드 문자만 card_text (금액 없는 글도 "규칙"으로 처리되지만 지출이 아니므로 text)
+		// 규칙으로 읽은 카드·입금 문자만 card_text·deposit_text (금액 없는 글도 "규칙"으로 처리되지만 지출이 아니므로 text)
 		if (source === "text" && result.model.startsWith("규칙") && result.draft.is_expense)
-			source = "card_text";
+			source = result.draft.kind === "income" ? "deposit_text" : "card_text";
 		if (!result.draft.is_expense) {
 			await this.early(msg.chatKey, "not_expense", source, result.elapsedSeconds, result.model);
 			return { text: fmt.NOT_EXPENSE }; // EX-01
@@ -159,6 +180,7 @@ export class Agent {
 			payer,
 			draft: result.draft,
 			categories,
+			incomeCategories,
 			duplicateChecked: false,
 			cancelTarget: null,
 			createdAt: clock.ms,
@@ -225,10 +247,7 @@ export class Agent {
 				pending.draft.category === UNKNOWN_CATEGORY &&
 				pending.categories.includes(t.category)
 			) {
-				pending.draft = normalize(
-					updateDraft(pending.draft, { category: t.category }),
-					pending.categories,
-				);
+				pending.draft = tidy(pending, updateDraft(pending.draft, { category: t.category }));
 			}
 		}
 		const draft = pending.draft;
@@ -243,7 +262,7 @@ export class Agent {
 			if (pending.trace && !pending.trace.asked.includes(field)) pending.trace.asked.push(field);
 			const choices: Choice[] =
 				field === "category"
-					? pending.categories.map((name, i) => ({ label: name, action: `cat:${id}:${i}` }))
+					? choicesOf(pending).map((name, i) => ({ label: name, action: `cat:${id}:${i}` }))
 					: [];
 			return {
 				text: fmt.askField(field, draft, pending.payer, today),
@@ -321,15 +340,17 @@ export class Agent {
 			if (date == null) return { text: fmt.retryField("date"), choices: cancel };
 			return this.update(pending, data, { date });
 		}
-		// 분류: 분류표 이름 그대로면 바로, 아니면 LLM에 물어봄 ("아이 실내화" → 육아)
-		if (pending.categories.includes(text.trim()))
+		// 분류: 분류표 이름 그대로면 바로, 아니면 LLM에 물어봄 ("아이 실내화" → 육아, "월급" → 급여)
+		if (choicesOf(pending).includes(text.trim()))
 			return this.update(pending, data, { category: text.trim() });
 		data.awaitingField = null;
 		let category: string;
+		const what = pending.draft.kind === "income" ? "수입 내용" : "구매한 것";
 		try {
-			const result = await this.deps.extractor.revise(pending.draft, `구매한 것: ${text}`, {
+			const result = await this.deps.extractor.revise(pending.draft, `${what}: ${text}`, {
 				today,
 				categories: pending.categories,
+				incomeCategories: incomeOf(pending),
 			});
 			category = result.draft.category;
 		} catch (error) {
@@ -357,7 +378,7 @@ export class Agent {
 			missing_fields: pending.draft.missing_fields.filter((f) => !keys.includes(f)),
 		};
 		if (evidence) changes.evidence = { ...pending.draft.evidence, [evidence[0]]: evidence[1] };
-		pending.draft = normalize(updateDraft(pending.draft, changes), pending.categories);
+		pending.draft = tidy(pending, updateDraft(pending.draft, changes));
 		return this.nextStep(pending, data);
 	}
 
@@ -381,8 +402,9 @@ export class Agent {
 				return this.deleteOriginal(msg, pending, data);
 			case "cat": {
 				const index = Number(extra);
-				if (Number.isInteger(index) && index >= 0 && index < pending.categories.length) {
-					return this.update(pending, data, { category: pending.categories[index] });
+				const names = choicesOf(pending);
+				if (Number.isInteger(index) && index >= 0 && index < names.length) {
+					return this.update(pending, data, { category: names[index] });
 				}
 				return { text: fmt.EXPIRED };
 			}
@@ -421,10 +443,10 @@ export class Agent {
 			if (error instanceof DraftNotReady) return this.nextStep(pending, data); // 모르는 값이 남아 있으면 기록하지 않음
 			throw error;
 		}
-		let total;
+		const income = draft.kind === "income";
 		let records: LedgerRecord[];
 		try {
-			const sheet = this.sheet(data);
+			const sheet = income ? await this.incomeSheet(data) : this.sheet(data);
 			if (draft.transaction_type === "approval" && !pending.duplicateChecked) {
 				const similar = await sheet.similar(draft.date!, draft.amount!);
 				if (similar.length) {
@@ -440,8 +462,7 @@ export class Agent {
 				}
 			}
 			await sheet.append(row);
-			records = await sheet.records(); // 한 번 읽어 오늘 합계와 출력 반영에 같이 씀
-			total = dailyTotalOf(records, clock.date);
+			records = await sheet.records(); // 한 번 읽어 합계와 출력 반영에 같이 씀
 		} catch (error) {
 			return {
 				text: `${sheetFailure(error).message}\n(아직 기록하지 않았어요. 다시 눌러 주세요)`,
@@ -449,6 +470,15 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
+		if (income) {
+			// 출력 가계부(월별 탭) 반영은 E3에서. 지금 출력은 지출내역만 다룸
+			let done = "수입 기록했어요 ✅";
+			if (draft.date !== clock.date)
+				done += ` (${fmt.shortDay(draft.date, clock.date)} 수입으로 기록)`;
+			const month = monthTotalOf(records, draft.date!.slice(0, 7));
+			return { text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}` };
+		}
+		const total = dailyTotalOf(records, clock.date);
 		const outputNote = await this.syncOutput(data, records, draft.date!);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
@@ -493,6 +523,7 @@ export class Agent {
 			result = await this.deps.extractor.revise(pending.draft, text, {
 				today: this.clock().date,
 				categories: pending.categories,
+				incomeCategories: incomeOf(pending),
 			});
 		} catch (error) {
 			if (!(error instanceof LLMError)) throw error;
@@ -501,6 +532,7 @@ export class Agent {
 		}
 		if (pending.trace) {
 			const fields = [
+				"kind",
 				"date",
 				"amount",
 				"category",
@@ -513,7 +545,12 @@ export class Agent {
 				...new Set([...pending.trace.touched, ...(changed.length ? changed : ["edit"])]),
 			];
 		}
-		pending.draft = parseDraft(result.draft);
+		let revised = parseDraft(result.draft);
+		if (revised.kind === "income" && pending.draft.payment_method === "card") {
+			// 지출 → 수입으로 바꾸면 카드사 이름은 입금 은행이 아님
+			revised = { ...revised, card_issuer: null };
+		}
+		pending.draft = tidy(pending, revised);
 		pending.duplicateChecked = false;
 		return this.nextStep(pending, data);
 	}

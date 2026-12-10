@@ -1,0 +1,30 @@
+{
+  "input": "deposit_shinhan_transfer.txt",
+  "match_keywords": [
+    "입금",
+    "홍길동"
+  ],
+  "draft": {
+    "is_expense": true,
+    "kind": "income",
+    "transaction_type": "approval",
+    "date": "2025-11-30",
+    "time": "14:22",
+    "merchant": "홍길동",
+    "items": [],
+    "amount": 500000,
+    "payment_method": "unknown",
+    "card_issuer": "신한",
+    "card_last4": null,
+    "category": "모름",
+    "evidence": {
+      "amount": "입금     500,000",
+      "date": "11/30 14:22",
+      "merchant": "홍길동"
+    },
+    "missing_fields": [
+      "category"
+    ]
+  },
+  "note": "가상 데이터. 신한은행 입금 알림 모양. 보낸 사람 이름만으로는 용돈인지 알 수 없으니 추측 금지 원칙대로 '모름'"
+}
