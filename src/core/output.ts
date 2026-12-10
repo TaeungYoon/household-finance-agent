@@ -9,11 +9,13 @@
  * - 월별 탭 (D2): `출력 탭`에 `{연}`·`{월}`이 있으면(예: `{연}-{월}` → `2027-01`) 기록을 결제한 날짜의
  *   달 탭에 씁니다. 그 달 탭이 없으면 `양식 탭`을 복사해 만들고, `시작 달`보다 이전 기록은 출력하지 않습니다.
  *   `{연}`·`{월}`이 없으면 예전처럼 탭 하나에 모든 기록을 씁니다.
+ * - 수입 (E3): [열 대응]에 `{구분}`이 있으면 `수입내역` 기록도 함께 씁니다(구분: 수입, 분류는 `분류표` D열).
+ *   `{구분}`이 없으면 수입은 출력하지 않습니다 (고정값 "지출"로 잘못 찍히지 않게).
  */
 import { SheetError, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { colLetters, quote } from "./sheetRange.ts";
-import { type LedgerSheet, safeText } from "./sheets.ts";
+import { INCOME_TAB, LedgerSheet, safeText } from "./sheets.ts";
 
 export const OUTPUT_CONFIG_TAB = "출력설정";
 
@@ -24,6 +26,8 @@ export interface OutputConfig {
 	markColumn: string;
 	markText: string;
 	fallbackCategory: string;
+	/** 수입 분류가 `분류표` D열에 대응되어 있지 않을 때 쓸 값 (비면 수입 분류 그대로, E3) */
+	fallbackIncomeCategory: string;
 	/** 월별 탭일 때 새 달 탭을 만들 때 복사할 탭 (부부가 만든 빈 양식) */
 	templateTab: string;
 	/** 월별 탭일 때 이 달(YYYY-MM)보다 이전 기록은 출력하지 않음. 비어 있으면 모두 출력 */
@@ -40,11 +44,12 @@ export const DEFAULT_OUTPUT_CONFIG_ROWS: string[][] = [
 	["표시 열", "메모"],
 	["표시 글자", "같이장부"],
 	["대응 없는 분류", "기타 지출"],
+	["대응 없는 수입 분류", "기타 수입"],
 	[],
 	["[열 대응]"],
 	["출력 머리글", "넣을 값"],
 	["날짜", "{날짜}"],
-	["구분", "지출"],
+	["구분", "{구분}"],
 	["사용자", "{결제자}"],
 	["카테고리", "{분류}"],
 	["내역", "{가맹점/품목}"],
@@ -60,6 +65,7 @@ export const DEFAULT_OUTPUT_CONFIG_ROWS: string[][] = [
 	["[결제수단 대응]"],
 	["포함 글자", "결제자", "출력 값"],
 	["현금", "", "현금"],
+	["입금", "", "계좌이체"],
 	["카드", "철수", "남편카드"],
 	["카드", "영희", "아내카드"],
 ];
@@ -73,6 +79,7 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 		markColumn: "",
 		markText: "",
 		fallbackCategory: "",
+		fallbackIncomeCategory: "",
 		templateTab: "",
 		startMonth: "",
 		columns: [],
@@ -93,6 +100,7 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 			else if (a === "표시 열") config.markColumn = b;
 			else if (a === "표시 글자") config.markText = b;
 			else if (a === "대응 없는 분류") config.fallbackCategory = b;
+			else if (a === "대응 없는 수입 분류") config.fallbackIncomeCategory = b;
 			else if (a === "양식 탭") config.templateTab = b;
 			else if (a === "시작 달") config.startMonth = b;
 		} else if (section === "열 대응") config.columns.push({ header: a, template: b });
@@ -128,6 +136,11 @@ export function parseOutputConfig(values: string[][]): OutputConfig {
 	return config;
 }
 
+/** [열 대응]에 `{구분}`이 있으면 수입도 출력 (E3) */
+export function hasKind(config: OutputConfig): boolean {
+	return config.columns.some((c) => c.template.includes("{구분}"));
+}
+
 /** `출력 탭`에 {연}이나 {월}이 있으면 월별 탭 */
 export function isMonthly(config: OutputConfig): boolean {
 	return /\{(연|월)\}/.test(config.tab);
@@ -160,12 +173,22 @@ export function monthOfTab(pattern: string, title: string): string | null {
 	return `${groups.y}-${groups.m}`;
 }
 
-/** 지출내역 기록 한 줄 → 출력 칸 값들 ([열 대응] 순서) */
+export type RecordKind = "expense" | "income";
+
+/** 출력할 기록 하나: 지출내역 또는 수입내역의 한 줄 */
+export interface OutputEntry {
+	record: LedgerRecord;
+	kind: RecordKind;
+}
+
+/** 지출내역·수입내역 기록 한 줄 → 출력 칸 값들 ([열 대응] 순서). categoryMap은 그 종류의 대응표 */
 export function toOutputRow(
 	record: LedgerRecord,
 	config: OutputConfig,
 	categoryMap: Record<string, string>,
+	kind: RecordKind = "expense",
 ): (string | number)[] {
+	const fallback = kind === "income" ? config.fallbackIncomeCategory : config.fallbackCategory;
 	const rule = config.paymentRules.find(
 		(r) => record.paymentMethod.includes(r.contains) && (!r.payer || r.payer === record.payer),
 	);
@@ -174,7 +197,8 @@ export function toOutputRow(
 		결제자: config.payerMap[record.payer] ?? record.payer,
 		결제수단: rule ? rule.value : record.paymentMethod,
 		"가맹점/품목": record.merchantItems,
-		분류: categoryMap[record.category] || config.fallbackCategory || record.category,
+		구분: kind === "income" ? "수입" : "지출",
+		분류: categoryMap[record.category] || fallback || record.category,
 		금액: record.amount,
 		원문: record.evidence,
 		입력시각: record.enteredAt,
@@ -286,15 +310,28 @@ function toRanges(tab: string, writes: CellWrite[]) {
 
 export interface SyncResult {
 	tab: string;
-	written: number;
+	written: number; // 지출·수입 합친 줄 수
 	cleared: number;
+	income: number; // written 중 수입 줄 수 (E3)
 }
+
+/** sync에 넘길 값. 방금 읽은 기록이 있으면 넘겨서 다시 읽지 않게 함 */
+export interface SyncOptions {
+	expense?: LedgerRecord[];
+	income?: LedgerRecord[];
+	/** 월별 탭일 때 다시 쓸 달("YYYY-MM"). 없으면 기록이 있는 달과 이미 있는 달 탭 모두 (/sync) */
+	months?: string[];
+}
+
+type CategoryMaps = Record<RecordKind, Record<string, string>>;
 
 type SheetInfo = { title: string; sheetId: number };
 
 export class OutputSheet {
 	/** 마지막으로 다룬 출력 탭 이름 (안내 문구용, 설정을 읽기 전이면 null) */
 	tab: string | null = null;
+	/** `{구분}`이 없어서 출력하지 않은 수입 기록 수 (/sync 안내용, E3) */
+	skippedIncome = 0;
 
 	constructor(
 		private readonly api: SheetsApi,
@@ -303,21 +340,34 @@ export class OutputSheet {
 	) {}
 
 	/**
-	 * 출력 탭을 지출내역 기준으로 다시 씁니다. `출력설정` 탭이 없으면 null (아무것도 안 함).
-	 * records: 방금 읽은 지출내역 기록이 있으면 넘겨서 다시 읽지 않게 함
-	 * months: 월별 탭일 때 다시 쓸 달("YYYY-MM"). 없으면 기록이 있는 달과 이미 있는 달 탭 모두 (/sync)
+	 * 출력 탭을 지출내역(과 `{구분}`이 있으면 수입내역) 기준으로 다시 씁니다.
+	 * `출력설정` 탭이 없으면 null (아무것도 안 함).
 	 */
-	async sync(records?: LedgerRecord[], months?: string[]): Promise<SyncResult[] | null> {
+	async sync(options: SyncOptions = {}): Promise<SyncResult[] | null> {
+		const { months } = options;
 		let sheets = await this.api.listSheets(this.spreadsheetId);
 		if (!sheets.some((s) => s.title === OUTPUT_CONFIG_TAB)) return null;
 		const config = parseOutputConfig(
 			await this.api.getValues(this.spreadsheetId, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`),
 		);
 		this.tab = config.tab;
-		const [categoryMap, ledgerRecords] = await Promise.all([
+		// 수입내역 탭은 있을 때만 읽음 (수입을 한 번도 기록하지 않았으면 탭이 없음)
+		const incomeSheet = sheets.some((s) => s.title === INCOME_TAB)
+			? new LedgerSheet(this.api, this.spreadsheetId, INCOME_TAB)
+			: null;
+		const withIncome = hasKind(config) && incomeSheet != null;
+		const [expenseMap, incomeMap, expense, income] = await Promise.all([
 			this.ledger.categoryMap(),
-			records ?? this.ledger.records(),
+			withIncome ? this.ledger.incomeCategoryMap() : {},
+			options.expense ?? this.ledger.records(),
+			options.income ?? (incomeSheet ? incomeSheet.records() : []),
 		]);
+		const maps: CategoryMaps = { expense: expenseMap, income: incomeMap };
+		this.skippedIncome = withIncome ? 0 : income.length;
+		const entries: OutputEntry[] = [
+			...expense.map((record) => ({ record, kind: "expense" as const })),
+			...(withIncome ? income.map((record) => ({ record, kind: "income" as const })) : []),
+		];
 
 		if (!isMonthly(config)) {
 			const target = sheets.find((s) => s.title === config.tab);
@@ -325,15 +375,15 @@ export class OutputSheet {
 				throw new OutputConfigError(
 					`시트에 '${config.tab}' 탭이 없어요 ('${OUTPUT_CONFIG_TAB}' 확인)`,
 				);
-			return [await this.syncTab(target, ledgerRecords, config, categoryMap)];
+			return [await this.syncTab(target, entries, config, maps)];
 		}
 
-		// 월별 탭: 기록을 결제한 날짜의 달로 묶음 (시작 달 이전은 출력 안 함)
-		const byMonth = new Map<string, LedgerRecord[]>();
-		for (const r of ledgerRecords) {
-			const month = r.date.slice(0, 7);
+		// 월별 탭: 기록을 결제한(받은) 날짜의 달로 묶음 (시작 달 이전은 출력 안 함)
+		const byMonth = new Map<string, OutputEntry[]>();
+		for (const e of entries) {
+			const month = e.record.date.slice(0, 7);
 			if (config.startMonth && month < config.startMonth) continue;
-			byMonth.set(month, [...(byMonth.get(month) ?? []), r]);
+			byMonth.set(month, [...(byMonth.get(month) ?? []), e]);
 		}
 		const existing = sheets
 			.map((s) => monthOfTab(config.tab, s.title))
@@ -356,7 +406,7 @@ export class OutputSheet {
 				target = sheets.find((s) => s.title === title);
 				if (!target) throw new OutputConfigError(`'${title}' 탭을 만들지 못했어요`);
 			}
-			results.push(await this.syncTab(target, monthRecords, config, categoryMap));
+			results.push(await this.syncTab(target, monthRecords, config, maps));
 		}
 		return results;
 	}
@@ -378,20 +428,24 @@ export class OutputSheet {
 		return this.api.listSheets(this.spreadsheetId);
 	}
 
-	/** 탭 하나를 주어진 기록으로 다시 쓰고 날짜순 정렬 */
+	/** 탭 하나를 주어진 기록으로 다시 쓰고 날짜순 정렬 (같은 날은 수입 먼저) */
 	private async syncTab(
 		target: SheetInfo,
-		records: LedgerRecord[],
+		entries: OutputEntry[],
 		config: OutputConfig,
-		categoryMap: Record<string, string>,
+		maps: CategoryMaps,
 	): Promise<SyncResult> {
 		const table = await this.api.getValues(this.spreadsheetId, `${quote(target.title)}!A1:ZZ`);
-		const ordered = [...records].sort(
-			(a, b) => a.date.localeCompare(b.date) || a.rowNumber - b.rowNumber,
+		const kindOrder = (e: OutputEntry) => (e.kind === "income" ? 0 : 1);
+		const ordered = [...entries].sort(
+			(a, b) =>
+				a.record.date.localeCompare(b.record.date) ||
+				kindOrder(a) - kindOrder(b) ||
+				a.record.rowNumber - b.record.rowNumber,
 		);
 		const plan = planSync(
 			table,
-			ordered.map((r) => toOutputRow(r, config, categoryMap)),
+			ordered.map((e) => toOutputRow(e.record, config, maps[e.kind], e.kind)),
 			{ ...config, tab: target.title },
 		);
 		if (plan.writes.length) {
@@ -412,6 +466,11 @@ export class OutputSheet {
 				},
 			]);
 		}
-		return { tab: target.title, written: plan.written, cleared: plan.cleared };
+		return {
+			tab: target.title,
+			written: plan.written,
+			cleared: plan.cleared,
+			income: entries.filter((e) => e.kind === "income").length,
+		};
 	}
 }

@@ -6,6 +6,7 @@ import {
 	OUTPUT_CONFIG_TAB,
 	OutputConfigError,
 	OutputSheet,
+	hasKind,
 	isMonthly,
 	monthOfTab,
 	monthTabName,
@@ -14,8 +15,9 @@ import {
 	planSync,
 	toOutputRow,
 } from "../src/core/output.ts";
-import { CATEGORY_TAB, LEDGER_TAB, LedgerSheet } from "../src/core/sheets.ts";
-import { LEDGER_COLUMNS } from "../src/core/models.ts";
+import { CATEGORY_TAB, INCOME_TAB, LEDGER_TAB, LedgerSheet } from "../src/core/sheets.ts";
+import { INCOME_COLUMNS, LEDGER_COLUMNS } from "../src/core/models.ts";
+import * as fmt from "../src/core/formatter.ts";
 import { FakeSheetsApi } from "./fakeSheetsApi.ts";
 import { Harness, sample } from "./harness.ts";
 
@@ -159,7 +161,7 @@ describe("시트 동기화", () => {
 
 	it("지출내역 → 일일 가계부, 날짜순 정렬, 직접 쓴 수입 줄 보존", async () => {
 		const { api, sync } = setup();
-		expect(await sync()).toEqual([{ tab: OUT, written: 2, cleared: 0 }]);
+		expect(await sync()).toEqual([{ tab: OUT, written: 2, cleared: 0, income: 0 }]);
 		const rows = api
 			.tab(OUT)
 			.grid.slice(3)
@@ -177,7 +179,7 @@ describe("시트 동기화", () => {
 		await sync();
 		expect(api.tab(OUT).grid.filter((r) => r[8] === "같이장부")).toHaveLength(2);
 		api.tab(LEDGER_TAB).grid.splice(1, 1); // 맥도날드 삭제
-		expect(await sync()).toEqual([{ tab: OUT, written: 1, cleared: 1 }]);
+		expect(await sync()).toEqual([{ tab: OUT, written: 1, cleared: 1, income: 0 }]);
 		const memos = api
 			.tab(OUT)
 			.grid.slice(3)
@@ -329,15 +331,15 @@ describe("월별 탭 동기화 (D2)", () => {
 			[OUTPUT_CONFIG_TAB]: configRows,
 		});
 		const sync = (months?: string[]) =>
-			new OutputSheet(api, "ID", new LedgerSheet(api, "ID")).sync(undefined, months);
+			new OutputSheet(api, "ID", new LedgerSheet(api, "ID")).sync({ months });
 		return { api, sync };
 	};
 
 	it("/sync: 결제한 날짜의 달 탭에 따로, 새 달 탭은 양식을 복사해 만듦, 시작 달 이전은 출력 안 함", async () => {
 		const { api, sync } = setup();
 		expect(await sync()).toEqual([
-			{ tab: "2026-12", written: 1, cleared: 0 },
-			{ tab: "2027-01", written: 1, cleared: 0 },
+			{ tab: "2026-12", written: 1, cleared: 0, income: 0 },
+			{ tab: "2027-01", written: 1, cleared: 0, income: 0 },
 		]);
 		expect(agentRows(api, "2026-12")).toEqual([["2026-12-31", "송년 치킨"]]);
 		expect(agentRows(api, "2027-01")).toEqual([["2027-01-01", "새해 떡국"]]);
@@ -349,7 +351,9 @@ describe("월별 탭 동기화 (D2)", () => {
 	});
 	it("바뀐 달만 다시 쓰기: 12월 기록은 2027-01 탭을 만들지도 건드리지도 않음", async () => {
 		const { api, sync } = setup();
-		expect(await sync(["2026-12"])).toEqual([{ tab: "2026-12", written: 1, cleared: 0 }]);
+		expect(await sync(["2026-12"])).toEqual([
+			{ tab: "2026-12", written: 1, cleared: 0, income: 0 },
+		]);
 		expect(api.titles()).not.toContain("2027-01");
 		expect(await sync(["2026-11"])).toEqual([]); // 시작 달 이전
 	});
@@ -357,7 +361,9 @@ describe("월별 탭 동기화 (D2)", () => {
 		const { api, sync } = setup();
 		await sync();
 		api.tab(LEDGER_TAB).grid.splice(2, 1); // 새해 떡국 삭제
-		expect(await sync(["2027-01"])).toEqual([{ tab: "2027-01", written: 0, cleared: 1 }]);
+		expect(await sync(["2027-01"])).toEqual([
+			{ tab: "2027-01", written: 0, cleared: 1, income: 0 },
+		]);
 		expect(agentRows(api, "2027-01")).toEqual([]);
 		expect(api.tab("2027-01").grid[2]).toEqual(HEAD); // 머리글·대시보드는 그대로
 	});
@@ -403,5 +409,164 @@ describe("월별 탭 대화 흐름 (D2, 해 바뀜)", () => {
 		const h = await linkedMonthly();
 		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
 		expect((await h.say({ command: "sync" })).text).toContain("'2025-11' 탭에 지출내역 1건");
+	});
+});
+
+// ── 수입 출력 (E3) ─────────────────────────────────────────────
+const incomeRow = (date: string, who: string, from: string, category: string, amount: string) => [
+	date,
+	who,
+	"입금(국민)",
+	from,
+	category,
+	amount,
+	"",
+	`${date} 09:05`,
+	who,
+];
+/** 출력설정의 구분 값을 바꾼 설정 (예전 운영 시트처럼 고정값 "지출") */
+const fixedKindRows = () =>
+	DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => (r[0] === "구분" ? ["구분", "지출"] : [...r]));
+
+describe("수입 한 줄 변환 (E3)", () => {
+	const INCOME_CATS = { 급여: "급여" };
+	it("구분: 수입, 분류는 D열 대응, 입금 → 결제수단 대응", () => {
+		const row = toOutputRow(
+			record({
+				paymentMethod: "입금(국민)",
+				merchantItems: "○○전자급여",
+				category: "급여",
+				amount: 3_800_000,
+			}),
+			config,
+			INCOME_CATS,
+			"income",
+		);
+		expect(row).toEqual([
+			"2026-12-06",
+			"수입",
+			"남편",
+			"급여",
+			"○○전자급여",
+			"계좌이체",
+			3_800_000,
+			"같이장부",
+		]);
+	});
+	it("대응 없는 수입 분류 → '기타 수입' (지출의 '기타 지출'이 아님)", () => {
+		const row = toOutputRow(record({ category: "용돈" }), config, INCOME_CATS, "income");
+		expect(row[3]).toBe("기타 수입");
+	});
+	it("{구분}이 있어야 수입 출력", () => {
+		expect(hasKind(config)).toBe(true);
+		expect(hasKind(parseOutputConfig(fixedKindRows()))).toBe(false);
+	});
+});
+
+describe("수입 동기화 (E3)", () => {
+	const setup = (configRows: string[][] = DEFAULT_OUTPUT_CONFIG_ROWS, withIncomeTab = true) => {
+		const api = new FakeSheetsApi({
+			[LEDGER_TAB]: [[...LEDGER_COLUMNS], ledgerRow("2026-12-06", "맥도날드", "10,000")],
+			...(withIncomeTab
+				? {
+						[INCOME_TAB]: [
+							[...INCOME_COLUMNS],
+							incomeRow("2026-12-25", "철수", "○○전자급여", "급여", "3,800,000"),
+							incomeRow("2026-12-06", "영희", "홍길동", "용돈", "500,000"),
+						],
+					}
+				: {}),
+			[CATEGORY_TAB]: [
+				["분류", "가계부 분류", "수입 분류", "가계부 분류"],
+				["외식", "외식/카페", "급여", "급여"],
+				["", "", "용돈", "기타 수입"],
+			],
+			[OUT]: outputTab().slice(0, 3),
+			[OUTPUT_CONFIG_TAB]: configRows,
+		});
+		const output = new OutputSheet(api, "ID", new LedgerSheet(api, "ID"));
+		return { api, output };
+	};
+	const rows = (api: FakeSheetsApi) =>
+		api
+			.tab(OUT)
+			.grid.slice(3)
+			.map((r) => r.slice(1, 8));
+
+	it("지출·수입을 합쳐 날짜순 (같은 날은 수입 먼저)", async () => {
+		const { api, output } = setup();
+		expect(await output.sync()).toEqual([{ tab: OUT, written: 3, cleared: 0, income: 2 }]);
+		expect(rows(api)).toEqual([
+			["2026-12-06", "수입", "아내", "기타 수입", "홍길동", "계좌이체", "500000"],
+			["2026-12-06", "지출", "남편", "외식/카페", "맥도날드", "남편카드", "10000"],
+			["2026-12-25", "수입", "남편", "급여", "○○전자급여", "계좌이체", "3800000"],
+		]);
+		expect(output.skippedIncome).toBe(0);
+	});
+	it("구분이 고정값 '지출'이면 수입은 출력 안 하고 /sync에서 알려 줌", async () => {
+		const { api, output } = setup(fixedKindRows());
+		const results = await output.sync();
+		expect(rows(api).map((r) => r[1])).toEqual(["지출"]);
+		expect(output.skippedIncome).toBe(2);
+		expect(fmt.outputSynced(results!, output.skippedIncome)).toContain(
+			"수입 2건은 출력하지 않았어요",
+		);
+	});
+	it("수입내역 탭이 없으면 읽지 않음", async () => {
+		const { api, output } = setup(DEFAULT_OUTPUT_CONFIG_ROWS, false);
+		expect(await output.sync()).toEqual([{ tab: OUT, written: 1, cleared: 0, income: 0 }]);
+		expect(api.reads.some((r) => r.startsWith(`'${INCOME_TAB}'`))).toBe(false);
+	});
+	it("월별 탭: 수입도 받은 날짜의 달 탭에", async () => {
+		const monthly = monthlyConfigRows().filter((r) => r[0] !== "시작 달");
+		const { api, output } = setup(monthly);
+		api.tabs.push({ title: TEMPLATE, sheetId: 901, grid: templateTab() });
+		await output.sync({ months: ["2026-12"] });
+		expect(agentRows(api, "2026-12")).toEqual([
+			["2026-12-06", "홍길동"],
+			["2026-12-06", "맥도날드"],
+			["2026-12-25", "○○전자급여"],
+		]);
+	});
+});
+
+describe("수입 대화 흐름과 출력 (E3)", () => {
+	it("수입을 기록하면 출력 탭에도 '수입' 줄", async () => {
+		const h = await Harness.create();
+		await h.link();
+		h.api.tab(OUT).grid = outputTab();
+		h.api.tabs.push({
+			title: OUTPUT_CONFIG_TAB,
+			sheetId: 900,
+			grid: DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => [...r]),
+		});
+		const card = await h.say(sample("deposit_kb_salary.txt"));
+		const done = await h.press(card, "✅");
+		expect(done.text).toContain("수입 기록했어요");
+		expect(done.text).not.toContain("⚠️");
+		const out = h.api.tab(OUT).grid.find((r) => r[8] === "같이장부")!;
+		expect(out.slice(1, 8)).toEqual([
+			"2025-11-25",
+			"수입",
+			"남편",
+			"기타 수입", // 분류표 D열(가계부 분류)이 비어 있으면 '대응 없는 수입 분류'
+			"○○전자급여",
+			"계좌이체",
+			"3800000",
+		]);
+		expect((await h.say({ command: "sync" })).text).toContain("지출 0건·수입 1건");
+	});
+	it("출력이 실패해도 수입 기록은 성공, 안내에 수입내역", async () => {
+		const h = await Harness.create();
+		await h.link();
+		h.api.tab(OUT).grid = [["머리글 없음"]];
+		h.api.tabs.push({
+			title: OUTPUT_CONFIG_TAB,
+			sheetId: 900,
+			grid: DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => [...r]),
+		});
+		const done = await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
+		expect(done.text).toContain("수입 기록했어요");
+		expect(done.text).toContain("수입내역에는 기록됐어요");
 	});
 });

@@ -464,8 +464,8 @@ describe("수입 기록 (E2)", () => {
 		const h = await linked();
 		await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
 		const dup = await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
-		expect(dup.text).toContain("같은 결제인가요");
-		await h.press(dup, "같은 결제예요");
+		expect(dup.text).toContain("같은 입금인가요");
+		await h.press(dup, "같은 입금이에요");
 		expect(incomeRows(h)).toHaveLength(1);
 	});
 	it("수정: 지출 → 수입 (분류는 수입 분류로 다시 묻고, 카드사는 은행이 아님)", async () => {

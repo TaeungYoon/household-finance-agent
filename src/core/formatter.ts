@@ -83,9 +83,9 @@ export function retryField(field: AskField): string {
 	}[field];
 }
 
-/** 같은 날짜·같은 금액 기록이 있을 때 (EX-06). 판단은 사용자가 합니다. */
-export function duplicateQuestion(records: LedgerRecord[], today: string): string {
-	const lines = ["⚠️ 이미 기록된 이 내역과 같은 결제인가요?"];
+/** 같은 날짜·같은 금액 기록이 있을 때 (EX-06). 판단은 사용자가 합니다. income: 수입 기록 (E3) */
+export function duplicateQuestion(records: LedgerRecord[], today: string, income = false): string {
+	const lines = [`⚠️ 이미 기록된 이 내역과 같은 ${income ? "입금" : "결제"}인가요?`];
 	for (const r of records.slice(0, 3)) {
 		const at = r.enteredAt.length >= 5 ? r.enteredAt.slice(-5) : r.enteredAt;
 		lines.push(
@@ -162,22 +162,36 @@ export function linkedText(ledgerTab: string): string {
 
 // ── 출력 가계부 (D1, FR-22) ────────────────────────────────────────
 /** 기록·삭제 뒤 출력 반영 실패 (기록은 됨). tab: 출력 탭 이름 (설정을 읽기 전에 실패하면 null) */
-export function outputSyncFailed(tab: string | null, why: string): string {
-	return `⚠️ ${tab ?? "출력 가계부"} 반영은 실패했어요 (${why}). 지출내역에는 기록됐어요. /sync 로 다시 해 주세요`;
+export function outputSyncFailed(
+	tab: string | null,
+	why: string,
+	kind: "expense" | "income" = "expense",
+): string {
+	const ledger = kind === "income" ? "수입내역" : "지출내역";
+	return `⚠️ ${tab ?? "출력 가계부"} 반영은 실패했어요 (${why}). ${ledger}에는 기록됐어요. /sync 로 다시 해 주세요`;
 }
 
 export function outputNotConfigured(configTab: string): string {
 	return `'${configTab}' 탭이 없어서 지출내역에만 기록하고 있어요. 출력 가계부를 쓰려면 '${configTab}' 탭을 만들어 주세요`;
 }
 
-export function outputSynced(results: { tab: string; written: number; cleared: number }[]): string {
+/** /sync 결과. skippedIncome: 출력설정에 {구분}이 없어서 출력하지 않은 수입 기록 수 (E3) */
+export function outputSynced(
+	results: { tab: string; written: number; cleared: number; income: number }[],
+	skippedIncome = 0,
+): string {
+	const hint = skippedIncome
+		? `\nℹ️ 수입 ${skippedIncome}건은 출력하지 않았어요. '출력설정' [열 대응]의 '구분' 값을 {구분}으로 바꾸면 함께 나와요`
+		: "";
 	if (!results.length)
-		return "출력 가계부에 반영할 기록이 없어요 (출력설정의 '시작 달' 이후 기록 없음)";
+		return "출력 가계부에 반영할 기록이 없어요 (출력설정의 '시작 달' 이후 기록 없음)" + hint;
 	const tabs = results.map((r) => `'${r.tab}'`).join("·");
 	const written = results.reduce((sum, r) => sum + r.written, 0);
+	const income = results.reduce((sum, r) => sum + r.income, 0);
 	const cleared = results.reduce((sum, r) => sum + r.cleared, 0);
+	const what = income ? `지출 ${written - income}건·수입 ${income}건` : `지출내역 ${written}건`;
 	const note = cleared ? ` (지워진 기록 ${cleared}줄 정리)` : "";
-	return `${tabs} 탭에 지출내역 ${written}건을 다시 반영했어요 ✅${note}`;
+	return `${tabs} 탭에 ${what}을 다시 반영했어요 ✅${note}${hint}`;
 }
 
 export const NOT_EXPENSE =
