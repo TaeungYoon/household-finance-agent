@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { amountMatchesEvidence, parseAmountAnswer, parseDateAnswer } from "../src/core/answers.ts";
+import {
+	amountMatchesEvidence,
+	koreanAmounts,
+	parseAmountAnswer,
+	parseDateAnswer,
+} from "../src/core/answers.ts";
 import { addDays, isValidDate, makeDate, normalizeTime, nowIn } from "../src/core/dates.ts";
 
 const TODAY = "2025-11-30";
@@ -46,6 +51,16 @@ describe("금액과 근거", () => {
 		expect(amountMatchesEvidence(6000, "합계 8,500")).toBe(false);
 		expect(amountMatchesEvidence(5000, "딸기 1팩")).toBe(true);
 		expect(amountMatchesEvidence(null, "합계 8,500")).toBe(true);
+		expect(amountMatchesEvidence(3_800_000, "380만원")).toBe(true);
+		expect(amountMatchesEvidence(380, "380만원")).toBe(false);
+	});
+	it("글 속의 만 단위 금액 (E2)", () => {
+		expect(koreanAmounts("월급 380만원 들어왔어")).toEqual([
+			{ value: 3_800_000, phrase: "380만원" },
+		]);
+		expect(koreanAmounts("상여 1,200만 원").map((k) => k.value)).toEqual([12_000_000]);
+		expect(koreanAmounts("용돈 1만2천원").map((k) => k.value)).toEqual([12_000]);
+		expect(koreanAmounts("3시에 10,000원")).toEqual([]);
 	});
 });
 

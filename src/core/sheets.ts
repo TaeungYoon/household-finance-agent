@@ -306,6 +306,26 @@ export class LedgerSheet {
 		return this.readCategories("C", INCOME_CATEGORY_HEADER, DEFAULT_INCOME_CATEGORIES);
 	}
 
+	/** 지출·수입 분류를 한 번에 읽음 (분류표 A:C, E2). 메시지마다 시트 읽기를 한 번으로 */
+	async categorySets(): Promise<{ expense: string[]; income: string[] }> {
+		let values: string[][];
+		try {
+			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!A:C`);
+		} catch (error) {
+			if (error instanceof SheetError)
+				return { expense: [...DEFAULT_CATEGORIES], income: [...DEFAULT_INCOME_CATEGORIES] };
+			throw error;
+		}
+		const column = (index: number, header: string) => {
+			const cells = values.map((row) => row[index] ?? "");
+			return cells[0]?.trim() === header ? cells.slice(1) : cells;
+		};
+		return {
+			expense: resolveCategories(column(0, CATEGORY_HEADER), DEFAULT_CATEGORIES),
+			income: resolveCategories(column(2, INCOME_CATEGORY_HEADER), DEFAULT_INCOME_CATEGORIES),
+		};
+	}
+
 	/** `분류표` B열(가계부 분류) 대응표: 같이장부 분류 → 출력 가계부 분류 (D1). 없으면 빈 표 */
 	async categoryMap(): Promise<Record<string, string>> {
 		return this.readCategoryMap("A", "B");

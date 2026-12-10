@@ -5,7 +5,7 @@
  * - 텍스트: 정답 파일의 match_keywords가 모두 들어 있는 것 중 키워드가 가장 많은 것
  * - 이미지: 원본 이미지의 SHA-256이 정답 파일 input 이미지와 같은 것
  * - 맞는 것이 없으면 "지출 아님"
- * - 수정 요청(revise): 수정 문장에서 분류·금액·날짜를 간단히 찾아 반영
+ * - 수정 요청(revise): 수정 문장에서 지출·수입, 분류·금액·날짜를 간단히 찾아 반영
  * - 분류만 묻기(categorize): 맞는 정답의 분류
  * 답은 실제 LLM과 같은 단순 형식(toLlmOutput)으로 돌려줍니다.
  */
@@ -104,7 +104,13 @@ export class FakeLLM implements LLMClient {
 		const draft = { ...(context.draft as Record<string, unknown>) };
 		const correction = String(context.correction ?? "");
 		let missing = [...((draft.missing_fields as string[] | undefined) ?? [])];
-		for (const category of (context.categories as string[] | undefined) ?? []) {
+		if (/수입이야|수입으로/.test(correction)) draft.kind = "income";
+		if (/지출이야|지출로/.test(correction)) draft.kind = "expense";
+		const names =
+			draft.kind === "income"
+				? ((context.incomeCategories as string[] | undefined) ?? [])
+				: ((context.categories as string[] | undefined) ?? []);
+		for (const category of names) {
 			if (correction.includes(category)) {
 				draft.category = category;
 				missing = missing.filter((f) => f !== "category");

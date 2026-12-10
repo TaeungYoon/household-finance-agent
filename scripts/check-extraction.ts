@@ -84,7 +84,7 @@ for (const file of files) {
 	);
 	if (values.show) {
 		console.log(
-			`   ↳ ${draft.date} ${draft.time} | ${draft.transaction_type} | ${draft.merchant} ${JSON.stringify(draft.items)} | ${draft.category} | ${draft.amount} | ${draft.payment_method}/${draft.card_issuer ?? ""}${draft.card_last4 ?? ""} | 빠짐 ${JSON.stringify(draft.missing_fields)}`,
+			`   ↳ ${draft.date} ${draft.time} | ${draft.kind}/${draft.transaction_type} | ${draft.merchant} ${JSON.stringify(draft.items)} | ${draft.category} | ${draft.amount} | ${draft.payment_method}/${draft.card_issuer ?? ""}${draft.card_last4 ?? ""} | 빠짐 ${JSON.stringify(draft.missing_fields)}`,
 		);
 	}
 	const tokens = out as { inputTokens?: number; outputTokens?: number };

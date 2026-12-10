@@ -6,7 +6,7 @@
 import { makeDate } from "./dates.ts";
 
 /** 문자에 나오는 카드사 표기 → 시트에 쓸 이름 (앞쪽이 우선) */
-const ISSUERS: [string, string][] = [
+export const ISSUERS: [string, string][] = [
 	["KB국민", "국민"],
 	["국민", "국민"],
 	["NH농협", "농협"],

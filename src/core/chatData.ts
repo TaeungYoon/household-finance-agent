@@ -18,6 +18,7 @@ export interface PendingDraft {
 	payer: string;
 	draft: ExpenseDraft;
 	categories: string[]; // 분류 버튼 번호 → 이름
+	incomeCategories?: string[]; // 수입일 때 분류 버튼 (E2, 예전에 저장된 초안에는 없음 → 기본 수입 분류)
 	duplicateChecked: boolean; // EX-06 질문에 "다른 결제예요"라고 답함
 	cancelTarget: LedgerRecord | null; // EX-05 지울 수 있는 원래 결제 기록
 	trace: DraftTrace | null; // 사용 기록용 (결제 내용 없음)

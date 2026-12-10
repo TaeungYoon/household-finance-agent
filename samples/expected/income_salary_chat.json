@@ -1,0 +1,28 @@
+{
+  "input": "income_salary_chat.txt",
+  "match_keywords": [
+    "월급",
+    "380만원"
+  ],
+  "draft": {
+    "is_expense": true,
+    "kind": "income",
+    "transaction_type": "approval",
+    "date": null,
+    "time": null,
+    "merchant": null,
+    "items": [],
+    "amount": 3800000,
+    "payment_method": "unknown",
+    "card_issuer": null,
+    "card_last4": null,
+    "category": "급여",
+    "evidence": {
+      "amount": "380만원"
+    },
+    "missing_fields": [
+      "date"
+    ]
+  },
+  "note": "직접 쓴 글. 날짜가 없으므로 추측하지 않고 물어봄('오늘'이라고 답하면 됨)"
+}

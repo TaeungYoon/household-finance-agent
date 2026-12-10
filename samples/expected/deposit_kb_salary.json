@@ -1,0 +1,27 @@
+{
+  "input": "deposit_kb_salary.txt",
+  "match_keywords": [
+    "○○전자급여"
+  ],
+  "draft": {
+    "is_expense": true,
+    "kind": "income",
+    "transaction_type": "approval",
+    "date": "2025-11-25",
+    "time": "09:01",
+    "merchant": "○○전자급여",
+    "items": [],
+    "amount": 3800000,
+    "payment_method": "unknown",
+    "card_issuer": "국민",
+    "card_last4": null,
+    "category": "급여",
+    "evidence": {
+      "amount": "3,800,000",
+      "date": "11/25 09:01",
+      "merchant": "○○전자급여"
+    },
+    "missing_fields": []
+  },
+  "note": "가상 데이터. 국민은행 입금 알림 모양(금액에 '원' 없음, 잔액은 금액 아님). 보낸 곳에 '급여'가 있어 급여로 분류"
+}
