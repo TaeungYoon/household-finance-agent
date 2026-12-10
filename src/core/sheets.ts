@@ -5,16 +5,26 @@
  * - 오늘 합계는 매번 시트를 다시 읽어 계산합니다. 부부가 시트를 직접 고쳐도 합계가 맞습니다.
  * - 사용자 입력에서 온 글자는 수식으로 실행되지 않게 처리합니다 (=, +, -, @로 시작하는 값).
  */
-import { DEFAULT_CATEGORIES, resolveCategories } from "./categories.ts";
+import { DEFAULT_CATEGORIES, DEFAULT_INCOME_CATEGORIES, resolveCategories } from "./categories.ts";
 import { InvalidSheetUrl, SheetError, type SheetsApi } from "./google.ts";
 import type { DailyTotal, LedgerRecord } from "./ledger.ts";
-import { LEDGER_COLUMNS, type LedgerRow, ledgerRowValues } from "./models.ts";
+import { INCOME_COLUMNS, LEDGER_COLUMNS, type LedgerRow, ledgerRowValues } from "./models.ts";
 import { quote } from "./sheetRange.ts";
 
 export const LEDGER_TAB = "지출내역";
 export const ALT_LEDGER_TAB = "같이장부"; // 기존 `지출내역` 탭 형식이 다를 때 대신 쓰는 탭 (FR-05)
 export const CATEGORY_TAB = "분류표";
 export const CATEGORY_HEADER = "분류";
+export const INCOME_TAB = "수입내역"; // 수입 기록 탭 (E1). 처음 수입을 기록할 때 새로 만듦
+export const INCOME_CATEGORY_HEADER = "수입 분류"; // 분류표 C열 머리글. D열은 수입의 가계부 분류
+
+/** 기록 탭 모양: 머리글과 분류 드롭다운이 가리키는 분류표 열 */
+interface LedgerLayout {
+	columns: readonly string[];
+	categoryColumn: "A" | "C";
+}
+const EXPENSE_LAYOUT: LedgerLayout = { columns: LEDGER_COLUMNS, categoryColumn: "A" };
+const INCOME_LAYOUT: LedgerLayout = { columns: INCOME_COLUMNS, categoryColumn: "C" };
 
 export class SheetTemplateConflict extends SheetError {}
 
@@ -50,7 +60,7 @@ async function addSheet(
 	return created.sheetId;
 }
 
-/** 지출내역 탭의 날짜·금액·입력시각 표시 형식 (2행부터 끝까지). 여러 번 적용해도 같음 */
+/** 지출내역·수입내역 탭의 날짜·금액·입력시각 표시 형식 (2행부터 끝까지). 여러 번 적용해도 같음 */
 function ledgerFormatRequests(sheetId: number): Record<string, unknown>[] {
 	const numberFormat = (index: number, type: string, pattern: string) => ({
 		repeatCell: {
@@ -72,8 +82,10 @@ async function setupLedger(
 	title: string,
 	sheetId: number,
 	categoryTab: string,
+	layout: LedgerLayout = EXPENSE_LAYOUT,
 ): Promise<void> {
-	await api.updateValues(id, `${quote(title)}!A1`, [[...LEDGER_COLUMNS]]);
+	const { columns, categoryColumn } = layout;
+	await api.updateValues(id, `${quote(title)}!A1`, [[...columns]]);
 	const col = (index: number) => ({
 		sheetId,
 		startRowIndex: 1,
@@ -94,7 +106,7 @@ async function setupLedger(
 					startRowIndex: 0,
 					endRowIndex: 1,
 					startColumnIndex: 0,
-					endColumnIndex: LEDGER_COLUMNS.length,
+					endColumnIndex: columns.length,
 				},
 				cell: { userEnteredFormat: { textFormat: { bold: true } } },
 				fields: "userEnteredFormat.textFormat.bold",
@@ -108,7 +120,9 @@ async function setupLedger(
 				rule: {
 					condition: {
 						type: "ONE_OF_RANGE",
-						values: [{ userEnteredValue: `=${quote(categoryTab)}!A2:A` }],
+						values: [
+							{ userEnteredValue: `=${quote(categoryTab)}!${categoryColumn}2:${categoryColumn}` },
+						],
 					},
 					strict: false,
 					showCustomUi: true,
@@ -118,12 +132,14 @@ async function setupLedger(
 	]);
 }
 
-const headerMatches = (row: string[] | undefined) =>
-	LEDGER_COLUMNS.every((name, i) => (row?.[i] ?? "").trim() === name);
+const headerMatches = (row: string[] | undefined, columns: readonly string[] = LEDGER_COLUMNS) =>
+	columns.every((name, i) => (row?.[i] ?? "").trim() === name);
+
+const isBlank = (rows: string[][]) => !rows.some((row) => row.some((cell) => String(cell).trim()));
 
 /**
  * 가계부에 필요한 탭을 준비합니다. 기존 탭은 수정·삭제하지 않습니다.
- * - `분류표` 탭이 없으면 기본 분류로 만듭니다.
+ * - `분류표` 탭이 없으면 기본 분류로 만듭니다 (A열 지출 분류, C열 수입 분류).
  * - `지출내역` 탭이 없으면 만들고, 비어 있으면 헤더를 씁니다.
  * - `지출내역` 탭에 다른 내용이 있으면 `같이장부` 탭을 따로 만들어 씁니다.
  */
@@ -136,10 +152,14 @@ export async function ensureTemplate(
 	const result: TemplateResult = { ledgerTab: LEDGER_TAB, createdTabs: [] };
 
 	if (!tabs.has(CATEGORY_TAB)) {
-		const sheetId = await addSheet(api, id, CATEGORY_TAB, 100, 1);
+		const sheetId = await addSheet(api, id, CATEGORY_TAB, 100, 4);
 		await api.updateValues(id, `${quote(CATEGORY_TAB)}!A1`, [
 			[CATEGORY_HEADER],
 			...categories.map((c) => [c]),
+		]);
+		await api.updateValues(id, `${quote(CATEGORY_TAB)}!C1`, [
+			[INCOME_CATEGORY_HEADER],
+			...DEFAULT_INCOME_CATEGORIES.map((c) => [c]),
 		]);
 		await api.batchUpdate(id, [
 			{
@@ -168,7 +188,7 @@ export async function ensureTemplate(
 			result.ledgerTab = title;
 			return result;
 		}
-		if (!top.some((row) => row.some((cell) => String(cell).trim()))) {
+		if (isBlank(top)) {
 			await setupLedger(api, id, title, sheetId, CATEGORY_TAB); // 이름만 있는 빈 탭이면 그 탭에 양식을 씁니다
 			result.ledgerTab = title;
 			return result;
@@ -176,6 +196,34 @@ export async function ensureTemplate(
 	}
 	throw new SheetTemplateConflict(
 		`'${LEDGER_TAB}'과 '${ALT_LEDGER_TAB}' 탭에 이미 다른 내용이 있어서 기록할 곳을 정할 수 없어요. 두 탭 중 하나의 이름을 바꿔 주세요`,
+	);
+}
+
+/**
+ * `수입내역` 탭을 준비합니다 (E1). 처음 수입을 기록할 때 부릅니다.
+ * - 없으면 새로 만들고, 이름만 있는 빈 탭이면 양식을 씁니다.
+ * - 같이장부가 만든 탭이면 표시 형식만 다시 적용합니다.
+ * - 다른 내용이 있는 탭이면 건드리지 않고 SheetTemplateConflict (FR-04).
+ * 기존 `분류표`는 고치지 않습니다. C열이 비어 있으면 기본 수입 분류를 씁니다.
+ */
+export async function ensureIncomeTab(api: SheetsApi, id: string): Promise<string> {
+	const sheetId = (await api.listSheets(id)).find((s) => s.title === INCOME_TAB)?.sheetId;
+	if (sheetId === undefined) {
+		const created = await addSheet(api, id, INCOME_TAB, 1000, INCOME_COLUMNS.length);
+		await setupLedger(api, id, INCOME_TAB, created, CATEGORY_TAB, INCOME_LAYOUT);
+		return INCOME_TAB;
+	}
+	const top = await api.getValues(id, `${quote(INCOME_TAB)}!A1:Z5`);
+	if (headerMatches(top[0], INCOME_COLUMNS)) {
+		await api.batchUpdate(id, ledgerFormatRequests(sheetId));
+		return INCOME_TAB;
+	}
+	if (isBlank(top)) {
+		await setupLedger(api, id, INCOME_TAB, sheetId, CATEGORY_TAB, INCOME_LAYOUT);
+		return INCOME_TAB;
+	}
+	throw new SheetTemplateConflict(
+		`'${INCOME_TAB}' 탭에 이미 다른 내용이 있어서 수입을 기록할 수 없어요. 탭 이름을 바꿔 주세요`,
 	);
 }
 
@@ -215,17 +263,30 @@ export function parseAmountCell(text: string): number | null {
 	return Number(cleaned);
 }
 
-/** 읽어 둔 기록으로 그날의 총지출과 결제자별 합계를 계산 (FR-15). 시트를 다시 읽지 않음 */
-export function dailyTotalOf(records: LedgerRecord[], day: string): DailyTotal {
-	const todays = records.filter((r) => r.date === day);
+/** 읽어 둔 기록으로 한 달(YYYY-MM) 합계와 사람별 합계를 계산 (E1, 이번 달 수입). */
+export function monthTotalOf(records: LedgerRecord[], month: string): DailyTotal {
+	return periodTotal(records, month, (r) => r.date.startsWith(`${month}-`));
+}
+
+function periodTotal(
+	records: LedgerRecord[],
+	day: string,
+	inPeriod: (r: LedgerRecord) => boolean,
+): DailyTotal {
+	const picked = records.filter(inPeriod);
 	const byPayer: Record<string, number> = {};
-	for (const r of todays) byPayer[r.payer] = (byPayer[r.payer] ?? 0) + r.amount;
+	for (const r of picked) byPayer[r.payer] = (byPayer[r.payer] ?? 0) + r.amount;
 	return {
 		day,
-		total: todays.reduce((sum, r) => sum + r.amount, 0),
+		total: picked.reduce((sum, r) => sum + r.amount, 0),
 		byPayer,
-		count: todays.length,
+		count: picked.length,
 	};
+}
+
+/** 읽어 둔 기록으로 그날의 총지출과 결제자별 합계를 계산 (FR-15). 시트를 다시 읽지 않음 */
+export function dailyTotalOf(records: LedgerRecord[], day: string): DailyTotal {
+	return periodTotal(records, day, (r) => r.date === day);
 }
 
 export class LedgerSheet {
@@ -237,23 +298,48 @@ export class LedgerSheet {
 
 	/** `분류표` 탭의 분류 목록 (비어 있거나 없으면 기본 분류표, FR-09). */
 	async categories(): Promise<string[]> {
-		let values: string[][];
-		try {
-			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!A:A`);
-		} catch (error) {
-			if (error instanceof SheetError) return [...DEFAULT_CATEGORIES];
-			throw error;
-		}
-		let cells = values.map((row) => row[0] ?? "");
-		if (cells[0]?.trim() === CATEGORY_HEADER) cells = cells.slice(1);
-		return resolveCategories(cells);
+		return this.readCategories("A", CATEGORY_HEADER, DEFAULT_CATEGORIES);
+	}
+
+	/** `분류표` C열의 수입 분류 목록 (비어 있거나 없으면 기본 수입 분류, E1). */
+	async incomeCategories(): Promise<string[]> {
+		return this.readCategories("C", INCOME_CATEGORY_HEADER, DEFAULT_INCOME_CATEGORIES);
 	}
 
 	/** `분류표` B열(가계부 분류) 대응표: 같이장부 분류 → 출력 가계부 분류 (D1). 없으면 빈 표 */
 	async categoryMap(): Promise<Record<string, string>> {
+		return this.readCategoryMap("A", "B");
+	}
+
+	/** `분류표` D열 대응표: 수입 분류 → 출력 가계부 분류 (E1). 없으면 빈 표 */
+	async incomeCategoryMap(): Promise<Record<string, string>> {
+		return this.readCategoryMap("C", "D");
+	}
+
+	private async readCategories(
+		column: string,
+		header: string,
+		defaults: readonly string[],
+	): Promise<string[]> {
 		let values: string[][];
 		try {
-			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!A:B`);
+			values = await this.api.getValues(
+				this.spreadsheetId,
+				`${quote(CATEGORY_TAB)}!${column}:${column}`,
+			);
+		} catch (error) {
+			if (error instanceof SheetError) return [...defaults];
+			throw error;
+		}
+		let cells = values.map((row) => row[0] ?? "");
+		if (cells[0]?.trim() === header) cells = cells.slice(1);
+		return resolveCategories(cells, defaults);
+	}
+
+	private async readCategoryMap(from: string, to: string): Promise<Record<string, string>> {
+		let values: string[][];
+		try {
+			values = await this.api.getValues(this.spreadsheetId, `${quote(CATEGORY_TAB)}!${from}:${to}`);
 		} catch (error) {
 			if (error instanceof SheetError) return {};
 			throw error;

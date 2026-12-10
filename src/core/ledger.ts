@@ -13,6 +13,7 @@ export interface LedgerRecord {
 	enteredBy: string;
 }
 
+/** 기간(하루 또는 한 달) 합계. day는 "YYYY-MM-DD" 또는 "YYYY-MM" */
 export interface DailyTotal {
 	day: string;
 	total: number;

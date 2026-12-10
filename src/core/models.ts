@@ -20,6 +20,19 @@ export const LEDGER_COLUMNS = [
 	"입력자",
 ] as const;
 
+/** 구글 시트 `수입내역` 탭 컬럼 순서 (E1). 지출내역과 같은 9열이고 이름만 수입에 맞춤 */
+export const INCOME_COLUMNS = [
+	"날짜",
+	"받은 사람",
+	"입금 계좌",
+	"내역",
+	"분류",
+	"금액",
+	"원문",
+	"입력시각",
+	"입력자",
+] as const;
+
 /** 사용자에게 되물을 수 있는 필드 (missingFields에 들어갈 수 있는 값) */
 export const ASKABLE_FIELDS = [
 	"date",
@@ -43,7 +56,10 @@ const optionalText = z.preprocess((v) => {
 
 export const ExpenseDraftSchema = z
 	.object({
+		/** 가계부에 적을 내역인지 (지출 또는 수입). false면 "지출 내역이 아닌 것 같아요" */
 		is_expense: z.boolean(),
+		/** 지출(expense) 또는 수입(income, E1). 수입이면 card_issuer는 입금 은행 */
+		kind: z.enum(["expense", "income"]).default("expense"),
 		transaction_type: z.enum(["approval", "cancel"]).default("approval"),
 		date: z.preprocess(
 			blankToNull,
@@ -125,8 +141,9 @@ export function updateDraft(draft: ExpenseDraft, changes: Partial<ExpenseDraft>)
 
 export const isCategoryUnknown = (d: ExpenseDraft) => d.category === UNKNOWN_CATEGORY;
 
-/** 시트 `결제수단` 컬럼 값. 예: 카드(삼성1234), 카드, 현금, 모름 */
+/** 시트 `결제수단` 컬럼 값. 예: 카드(삼성1234), 카드, 현금, 모름. 수입은 `입금 계좌`: 입금(국민), 입금 */
 export function paymentLabel(d: ExpenseDraft): string {
+	if (d.kind === "income") return d.card_issuer ? `입금(${d.card_issuer})` : "입금";
 	if (d.payment_method === "cash") return "현금";
 	if (d.payment_method === "card") {
 		const detail = `${d.card_issuer ?? ""}${d.card_last4 ?? ""}`;
@@ -161,7 +178,7 @@ export interface LedgerRow {
 	paymentMethod: string;
 	merchantItems: string;
 	category: string;
-	amount: number; // 원 단위. 취소·환불은 음수
+	amount: number; // 원 단위. 취소·환불은 음수 (수입은 항상 양수)
 	evidence: string;
 	enteredAt: string; // "YYYY-MM-DD HH:MM"
 	enteredBy: string;
@@ -187,7 +204,7 @@ export function ledgerRowFromDraft(
 		paymentMethod: paymentLabel(d),
 		merchantItems: merchantItemsLabel(d),
 		category: d.category,
-		amount: opts.asNegative ? -d.amount! : d.amount!,
+		amount: opts.asNegative && d.kind === "expense" ? -d.amount! : d.amount!,
 		evidence: evidenceText(d),
 		enteredAt: opts.enteredAt,
 		enteredBy: opts.enteredBy,

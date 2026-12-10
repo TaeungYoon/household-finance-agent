@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
-import { DEFAULT_CATEGORIES } from "../src/core/categories.ts";
+import { DEFAULT_CATEGORIES, DEFAULT_INCOME_CATEGORIES } from "../src/core/categories.ts";
 import { InvalidSheetUrl, SheetError } from "../src/core/google.ts";
-import { LEDGER_COLUMNS, ledgerRowFromDraft, parseDraft } from "../src/core/models.ts";
+import {
+	INCOME_COLUMNS,
+	LEDGER_COLUMNS,
+	ledgerRowFromDraft,
+	parseDraft,
+} from "../src/core/models.ts";
 import {
 	ALT_LEDGER_TAB,
 	CATEGORY_TAB,
+	dailyTotalOf,
+	ensureIncomeTab,
 	ensureTemplate,
+	INCOME_TAB,
 	LEDGER_TAB,
 	LedgerSheet,
+	monthTotalOf,
 	parseSheetId,
 	SheetTemplateConflict,
 } from "../src/core/sheets.ts";
@@ -78,7 +87,14 @@ describe("템플릿 (FR-04, FR-05)", () => {
 		expect(result).toEqual({ ledgerTab: LEDGER_TAB, createdTabs: [CATEGORY_TAB, LEDGER_TAB] });
 		expect(api.titles()).toEqual(["시트1", CATEGORY_TAB, LEDGER_TAB]);
 		expect(api.tab(LEDGER_TAB).grid[0]).toEqual([...LEDGER_COLUMNS]);
-		expect(api.tab(CATEGORY_TAB).grid).toEqual([["분류"], ...DEFAULT_CATEGORIES.map((c) => [c])]);
+		const column = (i: number) =>
+			api
+				.tab(CATEGORY_TAB)
+				.grid.map((r) => r[i] ?? "")
+				.filter(Boolean);
+		expect(column(0)).toEqual(["분류", ...DEFAULT_CATEGORIES]);
+		expect(column(1)).toEqual([]);
+		expect(column(2)).toEqual(["수입 분류", ...DEFAULT_INCOME_CATEGORIES]);
 		const json = JSON.stringify(api.requests);
 		expect(json).toContain('"frozenRowCount":1');
 		expect(json).toContain('"pattern":"#,##0"');
@@ -247,5 +263,104 @@ describe("중복 후보·삭제 (EX-05, EX-06)", () => {
 		api.tab(LEDGER_TAB).grid.splice(1, 1); // 부부가 첫 기록을 지움 → 줄 번호가 밀림
 		await expect(sheet.delete(target)).rejects.toThrow(SheetError);
 		expect((await sheet.records()).map((r) => r.amount)).toEqual([32000]);
+	});
+});
+
+function incomeRow(o: { payer?: string; amount?: number; day?: string; category?: string } = {}) {
+	const { payer = "철수", amount = 3_800_000, day = DAY, category = "급여" } = o;
+	const draft = parseDraft({
+		is_expense: true,
+		kind: "income",
+		date: day,
+		merchant: "○○회사",
+		amount,
+		card_issuer: "국민",
+		category,
+		evidence: { amount: "입금 3,800,000원" },
+	});
+	return ledgerRowFromDraft(draft, { payer, enteredBy: payer, enteredAt: AT, asNegative: true });
+}
+
+describe("수입내역 탭 (E1)", () => {
+	it("없으면 새로 만들고, 지출내역·기존 탭은 그대로", async () => {
+		const { api } = await linked();
+		const before = JSON.stringify(api.tab(LEDGER_TAB).grid);
+		expect(await ensureIncomeTab(api, ID)).toBe(INCOME_TAB);
+		expect(api.tab(INCOME_TAB).grid[0]).toEqual([...INCOME_COLUMNS]);
+		expect(JSON.stringify(api.tab(LEDGER_TAB).grid)).toBe(before);
+		const json = JSON.stringify(api.requests);
+		expect(json).toContain(`"userEnteredValue":"='${CATEGORY_TAB}'!C2:C"`);
+	});
+	it("두 번 해도 그대로, 빈 탭이면 머리글만 씀", async () => {
+		const api = new FakeSheetsApi({ [INCOME_TAB]: [] });
+		await ensureIncomeTab(api, ID);
+		await ensureIncomeTab(api, ID);
+		expect(api.titles()).toEqual([INCOME_TAB]);
+		expect(api.tab(INCOME_TAB).grid).toEqual([[...INCOME_COLUMNS]]);
+	});
+	it("다른 내용이 있는 수입내역 탭은 건드리지 않고 충돌", async () => {
+		const theirs = [
+			["날짜", "월급"],
+			["2025-11-25", "3800000"],
+		];
+		const api = new FakeSheetsApi({ [INCOME_TAB]: theirs });
+		await expect(ensureIncomeTab(api, ID)).rejects.toThrow(SheetTemplateConflict);
+		expect(api.tab(INCOME_TAB).grid).toEqual(theirs);
+	});
+	it("수입 기록: 금액은 양수, 결제수단 칸은 입금 계좌", async () => {
+		const { api } = await linked();
+		await ensureIncomeTab(api, ID);
+		const income = new LedgerSheet(api, ID, INCOME_TAB);
+		expect(await income.append(incomeRow())).toBe(2);
+		const [r] = await income.records();
+		expect([r.date, r.payer, r.paymentMethod, r.category, r.amount]).toEqual([
+			DAY,
+			"철수",
+			"입금(국민)",
+			"급여",
+			3_800_000,
+		]);
+		// 지출내역에는 안 섞임
+		expect(await new LedgerSheet(api, ID).records()).toEqual([]);
+	});
+	it("이번 달 수입 합계 (다른 달 제외, 사람별)", () => {
+		const recs = [
+			incomeRow({ day: "2025-11-25" }),
+			incomeRow({ day: "2025-11-30", payer: "영희", amount: 500_000, category: "상여" }),
+			incomeRow({ day: "2025-10-25" }),
+		].map((r, i) => ({ ...r, rowNumber: i + 2, merchantItems: "", paymentMethod: "" }));
+		expect(monthTotalOf(recs, "2025-11")).toEqual({
+			day: "2025-11",
+			total: 4_300_000,
+			byPayer: { 철수: 3_800_000, 영희: 500_000 },
+			count: 2,
+		});
+		expect(dailyTotalOf(recs, "2025-11-30").total).toBe(500_000);
+	});
+});
+
+describe("수입 분류 (분류표 C·D열, E1)", () => {
+	it("C열에서 읽고, A열 지출 분류와 섞이지 않음", async () => {
+		const api = new FakeSheetsApi({
+			[CATEGORY_TAB]: [
+				["분류", "가계부 분류", "수입 분류", "가계부 분류"],
+				["외식", "식비", "급여", "월급"],
+				["장보기", "", "부업", ""],
+			],
+		});
+		const sheet = new LedgerSheet(api, ID);
+		expect(await sheet.categories()).toEqual(["외식", "장보기"]);
+		expect(await sheet.incomeCategories()).toEqual(["급여", "부업"]);
+		expect(await sheet.categoryMap()).toEqual({ 외식: "식비" });
+		expect(await sheet.incomeCategoryMap()).toEqual({ 급여: "월급" });
+	});
+	it("C열이 없는 예전 분류표면 기본 수입 분류, 분류표는 고치지 않음", async () => {
+		const old = [["분류"], ["외식"]];
+		const api = new FakeSheetsApi({ [CATEGORY_TAB]: old });
+		const sheet = new LedgerSheet(api, ID);
+		expect(await sheet.incomeCategories()).toEqual([...DEFAULT_INCOME_CATEGORIES]);
+		expect(await sheet.incomeCategoryMap()).toEqual({});
+		await ensureIncomeTab(api, ID);
+		expect(api.tab(CATEGORY_TAB).grid).toEqual(old);
 	});
 });
