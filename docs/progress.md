@@ -53,9 +53,9 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 
 ### 다음에 할 일: 수입 기록 적용 (2026-12-10 기록)
 E1~E3(PR #30~#32) 코드는 끝났고, 아래는 집 PC에서 할 일입니다. 순서대로 하고 끝나면 [x]로 바꿉니다.
-- [ ] 1. PR #32 머지 → `git checkout main && git pull`
-- [ ] 2. `npm test` (Cloudflare 로그인 상태). Codespace에서는 Workers 전용 테스트 2개 파일(index, usage)을 못 돌렸음. 기대: 모두 통과(약 250개)
-- [ ] 3. (선택) `npm run dev` 켠 뒤 `node scripts/check-extraction.ts --model @cf/meta/llama-4-scout-17b-16e-instruct` → 새 샘플 3개(`deposit_kb_salary`, `deposit_shinhan_transfer`, `income_salary_chat`)를 실제 AI가 맞히는지
+- [x] 1. PR #32 머지 → `git checkout main && git pull` (12/11, PR #33 체크리스트까지)
+- [x] 2. `npm test` (Cloudflare 로그인 상태). Codespace에서는 Workers 전용 테스트 2개 파일(index, usage)을 못 돌렸음. 기대: 모두 통과(약 250개) → 12/11 252개 통과(처음엔 vitest 변환 캐시 탓에 수입 테스트 11개 실패, 캐시 지우고 통과)
+- [x] 3. (선택) `npm run dev` 켠 뒤 `node scripts/check-extraction.ts --model @cf/meta/llama-4-scout-17b-16e-instruct` → 새 샘플 3개(`deposit_kb_salary`, `deposit_shinhan_transfer`, `income_salary_chat`)를 실제 AI가 맞히는지 → 12/11: 입금 문자 2개 ✅, `income_salary_chat` ❌(3번 모두 모델이 수입에 `is_expense: false` → "지출 내역이 아닌 것 같아요"). `fix/income-chat-is-expense`에서 수입+금액이면 기록 대상으로 보고 프롬프트를 분명히 함 → 전체 11/11 ✅, 수입 문장 4번 연속 ✅
 - [ ] 4. 배포: `/deploy` (확인 후)
 - [ ] 5. 운영 시트 적용 (직접, `setup-cloudflare.md` 8-2): `분류표` C1 `수입 분류`·D1 `가계부 분류`와 그 아래 대응, `출력설정` 구분 `지출` → `{구분}`, 필요하면 `[결제수단 대응]`에 `입금 | | (이체 표기)`·`[기본]`에 `대응 없는 수입 분류`, 직접 쓴 수입 줄 정리(봇으로 다시 기록할 것만)
 - [ ] 6. 실제 확인: 월급 입금 문자 붙여 넣기 → [✅ 기록] → `수입내역` 탭·그 달 탭 `수입` 줄, `/sync`가 "지출 a건·수입 b건". 체크리스트 ⑮ 기록
