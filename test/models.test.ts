@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { DEFAULT_CATEGORIES, resolveCategories, UNKNOWN_CATEGORY } from "../src/core/categories.ts";
+import {
+	DEFAULT_CATEGORIES,
+	DEFAULT_INCOME_CATEGORIES,
+	resolveCategories,
+	UNKNOWN_CATEGORY,
+} from "../src/core/categories.ts";
 import {
 	DraftNotReady,
 	evidenceText,
@@ -48,6 +53,12 @@ describe("분류표", () => {
 		expect(resolveCategories([UNKNOWN_CATEGORY, "외식"])).toEqual(["외식"]);
 		expect(resolveCategories([UNKNOWN_CATEGORY])).toEqual([...DEFAULT_CATEGORIES]);
 	});
+	it("수입 분류는 비면 기본 수입 분류 (E1)", () => {
+		expect(resolveCategories([], DEFAULT_INCOME_CATEGORIES)).toEqual([
+			...DEFAULT_INCOME_CATEGORIES,
+		]);
+		expect(resolveCategories(["부업"], DEFAULT_INCOME_CATEGORIES)).toEqual(["부업"]);
+	});
 });
 
 describe("ExpenseDraft: 작은 모델 출력 정리", () => {
@@ -92,6 +103,11 @@ describe("표시용 문구", () => {
 		expect(paymentLabel(cardDraft({ payment_method: "cash" }))).toBe("현금");
 		expect(paymentLabel(cardDraft({ payment_method: "unknown" }))).toBe("모름");
 	});
+	it("수입은 입금 계좌 (E1)", () => {
+		expect(cardDraft().kind).toBe("expense"); // kind가 없으면 지출 (예전 LLM 답·저장된 초안)
+		expect(paymentLabel(cardDraft({ kind: "income", card_issuer: "국민" }))).toBe("입금(국민)");
+		expect(paymentLabel(cardDraft({ kind: "income", card_issuer: null }))).toBe("입금");
+	});
 	it("가맹점/품목", () => {
 		expect(merchantItemsLabel(cardDraft({ merchant: "행복마트", items: ["딸기", "우유"] }))).toBe(
 			"행복마트 (딸기, 우유)",
@@ -134,6 +150,15 @@ describe("LedgerRow", () => {
 			asNegative: true,
 		});
 		expect([row.amount, row.enteredBy]).toEqual([-10000, "영희"]);
+	});
+	it("수입은 asNegative여도 양수 (E1)", () => {
+		const row = ledgerRowFromDraft(cardDraft({ kind: "income" }), {
+			payer: "철수",
+			enteredBy: "철수",
+			enteredAt: ENTERED_AT,
+			asNegative: true,
+		});
+		expect(row.amount).toBe(10000);
 	});
 	it.each([
 		[{ date: null }, "date"],
