@@ -15,6 +15,7 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		timezone: env.TIMEZONE,
 		serviceEmail: account.client_email,
 		extractor: new Extractor(llm, { textLlm }),
+		commentLlm: textLlm,
 		sheetsApi: new GoogleSheetsApi(account),
 		usage: new D1UsageLog(env.USAGE_DB),
 		log: (message) => console.error(message),

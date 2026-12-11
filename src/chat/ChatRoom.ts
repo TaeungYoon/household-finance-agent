@@ -10,6 +10,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { buildAgent } from "../app.ts";
 import type { Env } from "../env.ts";
+import { D1ChatRegistry } from "./registry.ts";
 import { TelegramApi, TelegramChannel } from "../telegram.ts";
 import { type Channel, ChatProcessor, type QueuedMessage } from "./processor.ts";
 
@@ -33,6 +34,7 @@ export class ChatRoom extends DurableObject<Env> {
 			this.ctx.storage,
 			{
 				log: (message) => console.error(message),
+				onLinkedChat: (chatKey) => new D1ChatRegistry(this.env.USAGE_DB).add(chatKey),
 			},
 		);
 		return this.processor;
@@ -46,5 +48,10 @@ export class ChatRoom extends DurableObject<Env> {
 
 	async alarm(): Promise<void> {
 		await (await this.getProcessor()).drain();
+	}
+
+	/** 주간 보고서 보내기 (예약 실행에서 부름, F2) */
+	async weeklyReport(chatKey: string): Promise<boolean> {
+		return (await this.getProcessor()).sendWeekly(chatKey);
 	}
 }

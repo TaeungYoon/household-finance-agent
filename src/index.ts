@@ -2,12 +2,14 @@
  * 같이장부 Worker 입구 (요구사항 v2.0 §9.2).
  * - POST /telegram/webhook: 텔레그램 업데이트 → 비밀 토큰 확인 → 채팅방 Durable Object 줄에 넣고 바로 응답
  * - /dev/...: PC 개발 서버 전용 (DEV_ROUTES=on일 때만)
+ * - 예약 실행(일요일 0시 UTC = 서울 9시): 등록된 채팅방마다 주간 보고서 (F2)
  */
 import { ChatRoom } from "./chat/ChatRoom.ts";
 import type { QueuedMessage } from "./chat/processor.ts";
 import { ConfigError, parseAllowedUsers } from "./config.ts";
 import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
+import { D1ChatRegistry, sendWeeklyReports } from "./chat/registry.ts";
 import { handleWebhook, TelegramApi } from "./telegram.ts";
 
 export { ChatRoom };
@@ -44,5 +46,15 @@ export default {
 		return new Response("같이장부가 동작하고 있어요.", {
 			headers: { "content-type": "text/plain; charset=utf-8" },
 		});
+	},
+	async scheduled(_controller, env) {
+		const sent = await sendWeeklyReports(
+			new D1ChatRegistry(env.USAGE_DB),
+			async (chatKey) => {
+				await env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(chatKey)).weeklyReport(chatKey);
+			},
+			(message) => console.error(message),
+		);
+		console.log(`주간 보고서: 채팅방 ${sent}곳 처리`);
 	},
 } satisfies ExportedHandler<Env>;

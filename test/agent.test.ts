@@ -587,3 +587,36 @@ describe("기록 삭제 (F1)", () => {
 		expect((await h.say({ command: "delete" })).text).toContain("구글 시트 가계부가 있나요");
 	});
 });
+
+describe("주간 보고서 (F2)", () => {
+	// NOW = 2025-11-30 일요일 → 지난 11/23(일) ~ 11/29(토)
+	const addRow = (h: Harness, date: string, payer: string, category: string, amount: string) =>
+		h.api
+			.tab(LEDGER_TAB)
+			.grid.push([date, payer, "현금", "가게", category, amount, "", `${date} 10:00`, payer]);
+
+	it("/weekly: 지난 일~토 부부 합계, 분류별, AI 한마디", async () => {
+		const h = await linked();
+		addRow(h, "2025-11-23", "철수", "외식", "30,000");
+		addRow(h, "2025-11-29", "영희", "장보기", "50,000");
+		addRow(h, "2025-11-30", "철수", "외식", "99,000"); // 오늘(일요일)은 다음 주
+		addRow(h, "2025-11-18", "영희", "외식", "20,000"); // 지난주
+		const text = (await h.say({ command: "weekly" })).text;
+		expect(text).toBe(
+			[
+				"📊 주간 가계부 (11/23 일 ~ 11/29 토)",
+				"총지출 80,000원 (2건) · 지난주보다 60,000원 늘었어요 (+300%)",
+				"🏷 분류별 (지난주 대비)",
+				"• 장보기 50,000원 (+50,000)",
+				"• 외식 30,000원 (+10,000)",
+				"💬 외식이 조금 늘었어요.",
+			].join("\n"),
+		);
+	});
+	it("기록이 없으면 AI 없이 안내, 시트가 없으면 온보딩", async () => {
+		const h = await linked();
+		expect((await h.say({ command: "weekly" })).text).toContain("지난주에는 기록된 지출이 없어요");
+		const fresh = await Harness.create();
+		expect((await fresh.say({ command: "weekly" })).text).toContain("구글 시트 가계부가 있나요");
+	});
+});

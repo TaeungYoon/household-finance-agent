@@ -30,6 +30,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - LLM: `core/llm/base.ts`의 `LLMClient`만 core가 앎. 제공사 코드는 `llm/workersAi.ts`, 선택은 `llm/factory.ts`(`LLM_PROVIDER`). 사진용 모델과 글자용 모델(`LLM_TEXT_MODEL`)을 따로 둘 수 있음.
 - 시트: `core/google.ts`(REST·서비스 계정 JWT, `SheetsApi` 인터페이스) 위에 `core/sheets.ts`(`지출내역`·`분류표` 등 가계부 규칙)와 `core/output.ts`(`출력설정` 탭 규칙대로 출력 탭 다시 쓰기). 사용자 문구는 모두 `core/formatter.ts`.
 - 사용 기록: `core/usage.ts` → D1(`USAGE_DB`). 결과·시간만, 결제 내용은 남기지 않음.
+- 예약 실행(주간 보고서, F2): `src/index.ts`의 `scheduled()`(`0 0 * * SUN`, 서울 일요일 9시) → `chat/registry.ts`의 채팅방 목록(D1 `report_chats` + 사용 기록의 채팅방) → `ChatRoom.weeklyReport()` → `Agent.weeklyReport()`(`core/weekly.ts`).
+- 기록 삭제(F1): 기록 답장의 [↩️ 방금 기록 취소]와 `/delete`. 버튼 대상은 `ChatData.removals`에 7일 보관, `LedgerSheet.delete()`는 같은 내용의 줄을 다시 찾아 지움.
 - 테스트: 대화 흐름은 `test/harness.ts`(가짜 LLM + `fakeSheetsApi.ts` + 고정 시각)로. 가짜 LLM은 `samples/expected/*.json` 정답을 키워드(문자)·SHA-256(사진)으로 찾아 돌려주므로, 샘플을 추가하면 정답 파일도 함께 추가. 새 샘플을 `sample()`이 못 찾으면 변환 캐시 탓이니 `node_modules/.vitest-cache`를 지우고 다시 실행.
 
 ## 주의할 점

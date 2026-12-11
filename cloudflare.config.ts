@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // 같이장부 Worker 설정 (요구사항 v2.0 §9)
@@ -14,6 +14,8 @@ export default defineConfig({
 		exports: {
 			ChatRoom: exports.durableObject({ storage: "sqlite" }),
 		},
+		// 주간 보고서 (F2): 일요일 0시 UTC = 서울 일요일 오전 9시
+		triggers: [triggers.scheduled({ schedule: "0 0 * * SUN" })],
 		env: {
 			TIMEZONE: bindings.text("Asia/Seoul"),
 			// 허용 사용자와 결제자 이름 (예: telegram:111=철수,telegram:222=영희).

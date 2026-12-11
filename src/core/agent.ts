@@ -29,7 +29,7 @@ import { type Extractor, normalize } from "./extractor.ts";
 import * as fmt from "./formatter.ts";
 import { SheetError, sheetFailure, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import { LLMError } from "./llm/base.ts";
+import { LLMError, type LLMClient } from "./llm/base.ts";
 import {
 	DraftNotReady,
 	type ExpenseDraft,
@@ -42,6 +42,7 @@ import { syncAfterChange, syncCommand } from "./outputSync.ts";
 import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
+import { lastWeek, summarizeWeek, weeklyComment } from "./weekly.ts";
 
 export type { ChatData, ChatLink, PendingDraft } from "./chatData.ts";
 export { DRAFT_TTL_MS, emptyChat } from "./chatData.ts";
@@ -53,6 +54,8 @@ export interface AgentDeps {
 	extractor: Extractor;
 	sheetsApi: SheetsApi;
 	usage: UsageLog;
+	/** 주간 보고서 AI 한마디용 (F2). 없으면 한마디 없이 보냄 */
+	commentLlm?: LLMClient;
 	now?: () => Date;
 	newId?: () => string;
 	/** 예상하지 못한 오류 기록 (결제 내용은 넣지 않음) */
@@ -109,6 +112,7 @@ export class Agent {
 		if (msg.command === "sync")
 			return [data.link ? await syncCommand(this.deps.sheetsApi, this.sheet(data)) : welcome(data)];
 		if (msg.command === "delete") return [data.link ? await this.removalList(data) : welcome(data)];
+		if (msg.command === "weekly") return [(await this.weeklyReport(data))?.reply ?? welcome(data)];
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 
 		if (data.awaitingSheetUrl)
@@ -130,6 +134,31 @@ export class Agent {
 		data.awaitingField = null; // 답을 기다리는 중에 새 결제 문자·사진이 오면 새 지출로 처리
 		data.awaitingCorrection = null;
 		return [await this.extract(msg, payer, data)];
+	}
+
+	/**
+	 * 주간 보고서 (F2): 지난 일~토 7일 지출 요약. 시트가 연결되지 않았으면 null.
+	 * week: 보고한 주의 마지막 날(토). 같은 주를 두 번 보내지 않는 데 씀
+	 */
+	async weeklyReport(data: ChatData): Promise<{ reply: Reply; week: string } | null> {
+		if (!data.link) return null;
+		const today = this.clock().date;
+		const range = lastWeek(today);
+		let records: LedgerRecord[];
+		try {
+			records = await this.sheet(data).records();
+		} catch (error) {
+			return {
+				reply: { text: `주간 보고서를 만들지 못했어요. ${sheetFailure(error).message}` },
+				week: range.end,
+			};
+		}
+		const summary = summarizeWeek(records, range);
+		const comment =
+			summary.count && this.deps.commentLlm
+				? await weeklyComment(this.deps.commentLlm, summary)
+				: null;
+		return { reply: { text: fmt.weeklyReportText(summary, today, comment) }, week: range.end };
 	}
 
 	/** 처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). busy: 앞의 입력을 처리 중인지 */

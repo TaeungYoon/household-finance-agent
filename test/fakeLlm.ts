@@ -7,6 +7,7 @@
  * - 맞는 것이 없으면 "지출 아님"
  * - 수정 요청(revise): 수정 문장에서 지출·수입, 분류·금액·날짜를 간단히 찾아 반영
  * - 분류만 묻기(categorize): 맞는 정답의 분류
+ * - 주간 보고서 한마디(weekly_comment): 정해 둔 문장
  * 답은 실제 LLM과 같은 단순 형식(toLlmOutput)으로 돌려줍니다.
  */
 import { makeDate } from "../src/core/dates.ts";
@@ -76,7 +77,9 @@ export class FakeLLM implements LLMClient {
 		if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
 		const context = request.context ?? {};
 		let data: Record<string, unknown>;
-		if (request.purpose === "categorize") {
+		if (request.purpose === "weekly_comment") {
+			data = { comment: "외식이 조금 늘었어요." };
+		} else if (request.purpose === "categorize") {
 			data = { category: (this.find(context).category as string | undefined) ?? "모름" };
 		} else if (request.purpose === "revise") {
 			data = toLlmOutput(this.revise(context));
