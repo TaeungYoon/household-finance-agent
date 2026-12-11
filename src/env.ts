@@ -20,4 +20,8 @@ export interface Env {
 	TELEGRAM_BOT_TOKEN?: string;
 	TELEGRAM_WEBHOOK_SECRET?: string;
 	DEV_ROUTES?: string;
+	/** 비상 스위치 (G3): "on"이면 AI를 부르지 않고 안내만. 비밀값이라 배포 없이 바로 바꿀 수 있음 */
+	SERVICE_PAUSED?: string;
+	/** 모든 가구를 합친 하루 AI 호출 한도 (G3). 비우거나 0이면 없음 */
+	AI_DAILY_LIMIT?: string;
 }

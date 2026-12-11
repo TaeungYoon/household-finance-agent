@@ -20,7 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npx vp fmt src test --write` — 포맷(탭 들여쓰기). `npx vp lint src test` — 기존 경고가 있으니 **새 경고만** 확인.
 - `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후). `npm run deploy:staging` — 시험용 Worker `gachi-staging`에 배포(G1, 이것도 확인 후). 공개 서비스 작업은 시험용에서 먼저 확인.
 - `cf` CLI는 프로젝트 devDependency(1.0.0-rc.7)를 `npx cf …`로 사용. 전역 `cf`는 옛 버전이고, PowerShell에서는 `cf.cmd`.
-- 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정).
+- 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정·시험용 환경·비용 보호).
 
 ## 구조 (메시지 한 건의 흐름)
 1. `src/index.ts` — `POST /telegram/webhook`: 비밀 토큰 확인(`telegram.ts`의 `handleWebhook`, 누가 쓸 수 있는지는 core가 정함) 후 채팅방별 Durable Object(`ChatRoom`)의 `receive()`로 넘기고 **바로 200 응답**. 설정 오류도 5xx로 답하지 않음(텔레그램이 계속 재전송하므로).
@@ -29,7 +29,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 추출(`core/extractor.ts`): 카드 문자는 먼저 `cardParser.ts`, 은행 입금 문자는 `depositParser.ts`의 정규식으로 읽고 LLM에는 분류만 맡김. 초안의 `kind`가 지출(`expense`)·수입(`income`)을 구분하고, 수입은 `수입내역` 탭·분류표 C열을 씀. 규칙에 안 맞거나 영수증 사진이면 LLM이 전체 추출. LLM 답은 `models.ts`(zod)로 검증하고 틀리면 1회 재시도. 짧은 답(금액·날짜)은 `answers.ts`가 LLM 없이 읽음.
 - LLM: `core/llm/base.ts`의 `LLMClient`만 core가 앎. 제공사 코드는 `llm/workersAi.ts`, 선택은 `llm/factory.ts`(`LLM_PROVIDER`). 사진용 모델과 글자용 모델(`LLM_TEXT_MODEL`)을 따로 둘 수 있음.
 - 시트: `core/google.ts`(REST·서비스 계정 JWT, `SheetsApi` 인터페이스) 위에 `core/sheets.ts`(`지출내역`·`분류표` 등 가계부 규칙)와 `core/output.ts`(`출력설정` 탭 규칙대로 출력 탭 다시 쓰기). 사용자 문구는 모두 `core/formatter.ts`.
-- 가구(G2): `core/households.ts`. 시트 하나와 멤버들을 묶고, 채팅방 여러 개가 한 가구에 연결됨. 저장은 D1(`chat/households.ts`, 표 `households`·`household_members`·`household_chats`), 테스트는 `MemoryHouseholdStore`. 시트 연결의 원본은 가구이고, `ChatData.link`·`payers`는 처리할 때마다 복사해 둔 값. 시트 하나는 한 가구에만 연결됨.
+- 가구(G2): `core/households.ts`. 시트 하나와 멤버들을 묶고, 채팅방 여러 개가 한 가구에 연결됨. 저장은 D1(`chat/households.ts`, 표 `households`·`household_members`·`household_chats`·`household_invites`), 테스트는 `MemoryHouseholdStore`. 시트 연결의 원본은 가구이고, `ChatData.link`·`payers`는 처리할 때마다 복사해 둔 값. 시트 하나는 한 가구에만 연결됨.
+- 비용 보호(G3): `core/quota.ts`. AI를 부르기 전(추출·수정·분류 답) 비상 스위치(`SERVICE_PAUSED`)와 하루 한도(가구별 사진 30·글 100, 전체 `AI_DAILY_LIMIT`)를 확인. 숫자는 D1 `daily_counts`(`chat/quota.ts`).
 - 사용 기록: `core/usage.ts` → D1(`USAGE_DB`). 결과·시간만, 결제 내용은 남기지 않음.
 - 예약 실행(주간 보고서, F2): `src/index.ts`의 `scheduled()`(`0 0 * * SUN`, 서울 일요일 9시) → `chat/registry.ts`의 채팅방 목록(D1 `report_chats` + 사용 기록의 채팅방) → `ChatRoom.weeklyReport()` → `Agent.weeklyReport()`(`core/weekly.ts`).
 - 기록 삭제(F1): 기록 답장의 [↩️ 방금 기록 취소]와 `/delete`. 버튼 대상은 `ChatData.removals`에 7일 보관, `LedgerSheet.delete()`는 같은 내용의 줄을 다시 찾아 지움.

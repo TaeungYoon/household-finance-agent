@@ -18,6 +18,7 @@
 | 7 | 실행 기록 보기 | 이상할 때 |
 | 8 | 출력 가계부 변환 규칙 | 출력 형식을 바꿀 때 |
 | 9 | 시험용 환경 (`gachi-staging`) | 처음 한 번 / 운영 배포 전 시험 |
+| 10 | 비용 보호 (하루 한도, 비상 스위치) | 사용량이 갑자기 늘 때 |
 
 ---
 
@@ -223,3 +224,23 @@ npm run deploy:staging   # 시험용 (gachi-staging, 9번)
 
 ### 9-3. 채팅방 저장 형식 (G1)
 채팅방 상태(`ChatData`)에 `version`이 있습니다. 형식을 바꾸는 단계에서는 `src/core/chatData.ts`의 `CHAT_VERSION`을 올리고 `migrateChat()`에 예전 형식을 바꾸는 방법을 추가합니다. 저장된 상태는 읽을 때 자동으로 바뀌므로 따로 옮기는 작업은 필요 없습니다.
+
+## 10. 비용 보호 (G3)
+AI(Workers AI)를 부르기 전에 아래를 확인합니다. 막힌 건은 사용 보고서(`/report`)의 "기록 외"에 `하루 한도로 막음`·`쉬는 중이라 막음`으로 나옵니다.
+
+| 보호 | 기준 | 넘으면 |
+|---|---|---|
+| 연결 전·멤버 아님·베타 명단 밖 | (G2) | AI를 부르지 않음 |
+| 가구별 하루 한도 | 영수증 사진 30장, 글 100건 (`src/core/quota.ts`의 `DEFAULT_LIMITS`) | "오늘은 더 처리할 수 없어요" |
+| 전체 하루 한도 | 모든 가구 합계 `AI_DAILY_LIMIT` (지금 300, `cloudflare.config.ts`, 0이면 없음) | "오늘은 쓰는 분이 많아요" |
+| 비상 스위치 | `SERVICE_PAUSED=on` | "잠시 쉬고 있어요" |
+
+- 하루는 서울 날짜 기준입니다. 숫자는 D1 `daily_counts` 표에 있고(결제 내용 없음), 8일 지난 숫자는 일요일 예약 실행에서 지웁니다.
+- 막혀도 확인을 기다리는 카드의 버튼, 명령(`/sheet`, `/delete` 등), 분류 버튼은 그대로 쓸 수 있습니다. 쉬는 중에는 주간 보고서를 AI 한마디 없이 보냅니다.
+- **비상 스위치 켜기·끄기** (배포 없이 바로 적용, 확인 후):
+  ```powershell
+  npx cf workers secrets update SERVICE_PAUSED --worker gachi --type secret_text --text "on"   # 켜기
+  npx cf workers secrets update SERVICE_PAUSED --worker gachi --type secret_text --text "off"  # 끄기
+  ```
+  시험용이면 `--worker gachi-staging`.
+- 전체 한도를 바꾸려면 `cloudflare.config.ts`의 `AI_DAILY_LIMIT`를 고쳐 배포합니다. `/report` 끝의 "오늘 Workers AI 사용량"(neurons)을 보고 정하세요(무료 하루 10,000).

@@ -43,3 +43,14 @@ export function parseAdmins(raw: string | undefined, allowed: Record<string, str
 	const admins = Object.keys(parseUserList(raw, "ADMIN_USERS"));
 	return admins.length ? admins : Object.keys(allowed);
 }
+
+/** 하루 한도 숫자 (G3). 비우면 0(없음) */
+export function parseLimit(raw: string | undefined, label: string): number {
+	const text = (raw ?? "").trim();
+	if (!text) return 0;
+	if (!/^\d+$/.test(text)) throw new ConfigError(`${label}는 0 이상의 숫자여야 해요: ${text}`);
+	return Number(text);
+}
+
+/** 비상 스위치 (G3) */
+export const isPaused = (raw: string | undefined) => (raw ?? "").trim().toLowerCase() === "on";

@@ -1,10 +1,11 @@
 /** 설정으로 Agent를 조립합니다. 모든 채팅방(Durable Object)이 같은 방법으로 만듭니다. */
-import { parseAdmins, parseAllowedUsers } from "./config.ts";
+import { isPaused, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { Extractor } from "./core/extractor.ts";
 import { GoogleSheetsApi, parseServiceAccount } from "./core/google.ts";
 import { createLlms } from "./core/llm/factory.ts";
 import { D1HouseholdStore } from "./chat/households.ts";
+import { D1QuotaStore } from "./chat/quota.ts";
 import { D1UsageLog } from "./core/usage.ts";
 import type { Env } from "./env.ts";
 import { TelegramApi } from "./telegram.ts";
@@ -42,6 +43,9 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		commentLlm: textLlm,
 		sheetsApi: new GoogleSheetsApi(account),
 		usage: new D1UsageLog(env.USAGE_DB),
+		quota: new D1QuotaStore(env.USAGE_DB),
+		limits: { total: parseLimit(env.AI_DAILY_LIMIT, "AI_DAILY_LIMIT") },
+		paused: isPaused(env.SERVICE_PAUSED),
 		log: (message) => console.error(message),
 	});
 }

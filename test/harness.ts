@@ -7,6 +7,7 @@ import { LEDGER_TAB } from "../src/core/sheets.ts";
 import type { Reply } from "../src/core/types.ts";
 import { MemoryHouseholdStore } from "../src/core/households.ts";
 import { MemoryUsageLog } from "../src/core/usage.ts";
+import { type Limits, MemoryQuotaStore } from "../src/core/quota.ts";
 import { FakeSheetsApi } from "./fakeSheetsApi.ts";
 
 export const SHEET_URL =
@@ -39,6 +40,7 @@ export class Harness {
 	api = new FakeSheetsApi({ "일일 가계부": [["기존", "가계부"]] });
 	usage = new MemoryUsageLog();
 	households = new MemoryHouseholdStore();
+	quota = new MemoryQuotaStore();
 	data: ChatData = emptyChat();
 	/** 지금 시각 (테스트에서 바꿔 시간이 흐른 것처럼) */
 	at: Date = NOW;
@@ -57,6 +59,7 @@ export class Harness {
 	makeAgent(
 		llm: LLMClient,
 		allowedUsers: Record<string, string> = { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
+		guard: { limits?: Partial<Limits>; paused?: boolean } = {},
 	): Agent {
 		return new Agent({
 			allowedUsers,
@@ -68,6 +71,8 @@ export class Harness {
 			sheetsApi: this.api,
 			usage: this.usage,
 			households: this.households,
+			quota: this.quota,
+			...guard,
 			now: () => this.at,
 			newId: () => `d${++this.id}`,
 		});

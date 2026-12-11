@@ -328,6 +328,16 @@ export function outputSynced(
 
 export const NOT_EXPENSE =
 	"지출 내역이 아닌 것 같아요. 결제·입금 문자나 영수증 사진, 또는 '월급 380만원 들어왔어'처럼 보내주세요 🙂";
+// ── 비용 보호 (G3) ─────────────────────────────────────────────
+export const PAUSED =
+	"지금 같이장부가 잠시 쉬고 있어요 🙏 곧 다시 열게요. (확인을 기다리는 내역의 버튼은 그대로 쓸 수 있어요)";
+export const SERVICE_BUSY =
+	"오늘은 쓰는 분이 많아 더 처리하지 못해요 🙏 내일 다시 보내 주세요. (확인을 기다리는 내역의 버튼은 그대로 쓸 수 있어요)";
+export function dailyLimitText(kind: "photo" | "text", limit: number): string {
+	const what = kind === "photo" ? `영수증 사진은 하루 ${limit}장` : `하루 ${limit}건`;
+	return `오늘은 더 처리할 수 없어요. 한 가계부에서 ${what}까지 읽어요 🙏 내일 다시 보내 주세요.`;
+}
+
 export const LLM_FAILED = "지금 처리하지 못했어요. 잠시 후 다시 보내주세요.";
 export const EXPIRED = "만료된 요청이에요. 다시 보내주세요.";
 export const ASK_CORRECTION =

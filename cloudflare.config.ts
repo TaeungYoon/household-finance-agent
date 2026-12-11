@@ -44,6 +44,11 @@ export default defineConfig(({ mode }) => {
 				TELEGRAM_WEBHOOK_SECRET: bindings.secret(),
 				// 개발 전용 경로(/dev/...). 값은 PC의 .dev.vars에만 있고(DEV_ROUTES=on), 배포본에는 넣지 않아 꺼져 있습니다.
 				DEV_ROUTES: bindings.secret(),
+				// 비용 보호 (G3)
+				// 비상 스위치: "on"이면 AI를 부르지 않고 "잠시 쉬어요" 안내만. 비밀값이라 배포 없이 바로 켜고 끔
+				SERVICE_PAUSED: bindings.secret(),
+				// 모든 가구를 합친 하루 AI 호출 한도 (Workers AI 무료 10,000 neurons/일 ≈ 250~500건). 0이면 없음
+				AI_DAILY_LIMIT: bindings.text("300"),
 			},
 		},
 	};
