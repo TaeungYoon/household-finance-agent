@@ -127,6 +127,54 @@ export function monthIncomeText(total: DailyTotal, payers: string[], today: stri
 	return `${label} 수입: ${won(total.total)} (${detail})`;
 }
 
+// ── 주간 보고서 (F2) ───────────────────────────────────────────────
+const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+const dayWithDow = (date: string, today: string) =>
+	`${shortDay(date, today)} ${DOW[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
+const signed = (n: number) => (n > 0 ? `+${comma(n)}` : n < 0 ? `−${comma(-n)}` : "±0");
+
+/** 주간 보고서 본문. 부부 합계만 (결제자별로 나누지 않음) */
+export function weeklyReportText(
+	summary: {
+		range: { start: string; end: string };
+		total: number;
+		count: number;
+		previousTotal: number;
+		previousCount: number;
+		categories: { name: string; amount: number; diff: number }[];
+	},
+	today: string,
+	comment: string | null,
+): string {
+	const { range } = summary;
+	const lines = [
+		`📊 주간 가계부 (${dayWithDow(range.start, today)} ~ ${dayWithDow(range.end, today)})`,
+	];
+	if (!summary.count) {
+		lines.push("지난주에는 기록된 지출이 없어요.");
+		return lines.join("\n");
+	}
+	let vs: string;
+	const diff = summary.total - summary.previousTotal;
+	if (!summary.previousCount) vs = "지난주 기록 없음";
+	else if (diff === 0) vs = "지난주와 같아요";
+	else {
+		const pct =
+			summary.previousTotal > 0
+				? ` (${signed(Math.round((diff / summary.previousTotal) * 100))}%)`
+				: "";
+		vs = `지난주보다 ${won(Math.abs(diff))} ${diff > 0 ? "늘었어요" : "줄었어요"}${pct}`;
+	}
+	lines.push(`총지출 ${won(summary.total)} (${summary.count}건) · ${vs}`);
+	lines.push("🏷 분류별 (지난주 대비)");
+	for (const c of summary.categories)
+		lines.push(
+			`• ${c.name === UNKNOWN_CATEGORY ? UNKNOWN_MARK : c.name} ${won(c.amount)} (${signed(c.diff)})`,
+		);
+	if (comment) lines.push(`💬 ${comment}`);
+	return lines.join("\n");
+}
+
 // ── 기록 삭제 (F1) ─────────────────────────────────────────────────
 type RecordKind = "expense" | "income";
 

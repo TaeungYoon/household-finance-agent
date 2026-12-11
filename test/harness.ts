@@ -55,6 +55,7 @@ export class Harness {
 			timezone: "Asia/Seoul",
 			serviceEmail: "bot@example.iam.gserviceaccount.com",
 			extractor: new Extractor(llm),
+			commentLlm: llm,
 			sheetsApi: this.api,
 			usage: this.usage,
 			now: () => this.at,

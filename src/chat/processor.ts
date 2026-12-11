@@ -42,13 +42,20 @@ export interface KeyValue {
 const QUEUE = "queue";
 const CHAT = "chat";
 const PROCESSING = "processing";
+const REGISTERED = "registered"; // 주간 보고서 채팅방 목록에 등록함 (F2)
+const WEEKLY_SENT = "weeklySent"; // 마지막으로 보낸 주간 보고서의 주(토요일 날짜)
 
 export class ChatProcessor {
 	constructor(
 		private readonly agent: Agent,
 		private readonly channel: Channel,
 		private readonly storage: KeyValue,
-		private readonly options: { progressEveryMs?: number; log?: (message: string) => void } = {},
+		private readonly options: {
+			progressEveryMs?: number;
+			log?: (message: string) => void;
+			/** 시트가 연결된 채팅방을 처음 처리할 때 한 번 (주간 보고서 채팅방 등록, F2) */
+			onLinkedChat?: (chatKey: string) => Promise<void>;
+		} = {},
 	) {}
 
 	async loadChat(): Promise<ChatData> {
@@ -118,6 +125,7 @@ export class ChatProcessor {
 			const chat = await this.loadChat();
 			replies = await this.agent.handle(message, chat);
 			await this.storage.put(CHAT, chat);
+			if (chat.link) await this.register(item.chatKey);
 		} catch (error) {
 			// 예상하지 못한 오류: 원인 종류만 남기고(결제 내용 없음) 사용자에게는 안내
 			this.options.log?.(
@@ -128,6 +136,30 @@ export class ChatProcessor {
 			if (timer) clearInterval(timer);
 		}
 		await this.reply(item, replies);
+	}
+
+	/** 주간 보고서 채팅방 등록 (한 번만). 실패해도 메시지 처리에는 영향 없음 */
+	private async register(chatKey: string): Promise<void> {
+		if (!this.options.onLinkedChat || (await this.storage.get<boolean>(REGISTERED))) return;
+		try {
+			await this.options.onLinkedChat(chatKey);
+			await this.storage.put(REGISTERED, true);
+		} catch (error) {
+			this.options.log?.(`채팅방 등록 실패: ${(error as Error).name}`);
+		}
+	}
+
+	/**
+	 * 주간 보고서 보내기 (예약 실행, F2). 시트가 연결되지 않았거나 이미 보낸 주면 보내지 않음.
+	 * 보냈으면 true
+	 */
+	async sendWeekly(chatKey: string): Promise<boolean> {
+		const report = await this.agent.weeklyReport(await this.loadChat());
+		if (!report) return false;
+		if ((await this.storage.get<string>(WEEKLY_SENT)) === report.week) return false; // 예약 실행 재시도
+		await this.channel.send(chatKey, report.reply);
+		await this.storage.put(WEEKLY_SENT, report.week);
+		return true;
 	}
 
 	/** 답장 보내기. 첫 답장은 "읽는 중" 메시지가 있으면 그 메시지를 바꿈 */

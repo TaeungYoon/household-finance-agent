@@ -91,6 +91,7 @@ describe("변환", () => {
 		});
 		expect(toQueued({ ...base, text: "/report" })).toMatchObject({ command: "report" });
 		expect(toQueued({ ...base, text: "/delete" })).toMatchObject({ command: "delete" }); // F1
+		expect(toQueued({ ...base, text: "/weekly" })).toMatchObject({ command: "weekly" }); // F2
 		expect(toQueued({ ...base, text: "/unknown" })).toBeNull();
 		expect(toQueued({ ...base, text: "11/30 맥도날드" })).toMatchObject({ text: "11/30 맥도날드" });
 		expect(toQueued({ ...base, photo: [{ file_id: "p", width: 800, height: 600 }] })).toMatchObject(

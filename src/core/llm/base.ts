@@ -13,7 +13,7 @@ export interface LLMRequest {
 	userText: string;
 	jsonSchema: Record<string, unknown>;
 	images?: LLMImage[];
-	purpose?: "extract" | "revise" | "categorize";
+	purpose?: "extract" | "revise" | "categorize" | "weekly_comment";
 	/** 모델에는 보내지 않는 참고 정보 (가짜 LLM과 로그에서만 사용) */
 	context?: Record<string, unknown>;
 }
