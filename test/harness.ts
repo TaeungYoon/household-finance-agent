@@ -5,6 +5,7 @@ import type { LLMClient, LLMImage } from "../src/core/llm/base.ts";
 import { FakeLLM, loadSampleExpectations } from "./fakeLlm.ts";
 import { LEDGER_TAB } from "../src/core/sheets.ts";
 import type { Reply } from "../src/core/types.ts";
+import { MemoryHouseholdStore } from "../src/core/households.ts";
 import { MemoryUsageLog } from "../src/core/usage.ts";
 import { FakeSheetsApi } from "./fakeSheetsApi.ts";
 
@@ -37,6 +38,7 @@ export const photo = (name: string): LLMImage => ({
 export class Harness {
 	api = new FakeSheetsApi({ "일일 가계부": [["기존", "가계부"]] });
 	usage = new MemoryUsageLog();
+	households = new MemoryHouseholdStore();
 	data: ChatData = emptyChat();
 	/** 지금 시각 (테스트에서 바꿔 시간이 흐른 것처럼) */
 	at: Date = NOW;
@@ -58,6 +60,7 @@ export class Harness {
 			commentLlm: llm,
 			sheetsApi: this.api,
 			usage: this.usage,
+			households: this.households,
 			now: () => this.at,
 			newId: () => `d${++this.id}`,
 		});

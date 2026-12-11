@@ -222,6 +222,10 @@ export function shareSteps(serviceEmail: string, newSheet: boolean): string {
 	return `${first}2) [공유] → ${serviceEmail} 을(를) '편집자'로 추가해 주세요\n3) 시트 주소를 여기에 붙여 넣어 주세요`;
 }
 
+/** 다른 가구가 쓰는 시트를 연결하려 할 때 (G2: 시트 하나 = 가구 하나) */
+export const SHEET_TAKEN =
+	"이 시트는 이미 다른 가계부에서 쓰고 있어요. 다른 시트 주소를 보내 주세요. (그 가계부를 같이 쓰려면 가계부를 만든 분께 초대를 받아 주세요)";
+
 export const ASK_SHEET_URL =
 	"시트 주소를 글로 붙여 넣어 주세요. (https://docs.google.com/spreadsheets/d/…)";
 

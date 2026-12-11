@@ -37,6 +37,7 @@ import {
 	parseDraft,
 	updateDraft,
 } from "./models.ts";
+import { type Household, type HouseholdStore, uniqueName } from "./households.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
 import { syncAfterChange, syncCommand } from "./outputSync.ts";
 import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
@@ -49,6 +50,8 @@ export { DRAFT_TTL_MS, emptyChat, migrateChat } from "./chatData.ts";
 
 export interface AgentDeps {
 	allowedUsers: Record<string, string>; // "telegram:111" → "철수"
+	/** 가구(시트·멤버) 저장소 (G2) */
+	households: HouseholdStore;
 	timezone: string;
 	serviceEmail: string;
 	extractor: Extractor;
@@ -72,12 +75,10 @@ const choicesOf = (p: PendingDraft) => (p.draft.kind === "income" ? incomeOf(p) 
 const tidy = (p: PendingDraft, d: ExpenseDraft) => normalize(d, p.categories, incomeOf(p));
 
 export class Agent {
-	private readonly payers: string[];
 	private readonly now: () => Date;
 	private readonly newId: () => string;
 
 	constructor(private readonly deps: AgentDeps) {
-		this.payers = [...new Set(Object.values(deps.allowedUsers))];
 		this.now = deps.now ?? (() => new Date());
 		this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 6));
 	}
@@ -100,9 +101,104 @@ export class Agent {
 		return new LedgerSheet(this.deps.sheetsApi, id, INCOME_TAB);
 	}
 
+	/** 결제자 목록 (가구 멤버 이름, 오늘 총지출의 사람별 합계 등) */
+	private payersOf(data: ChatData): string[] {
+		return data.payers ?? [];
+	}
+
+	/**
+	 * 이 채팅방의 가구를 찾아 시트 연결·멤버를 ChatData에 복사합니다 (G2).
+	 * 가구가 없는데 시트가 연결된 예전 채팅방이면 가구로 옮깁니다. 같은 시트를 쓰는 가구가
+	 * 이미 있으면(같은 부부의 1:1 대화와 단톡방) 그 가구에 합칩니다.
+	 */
+	private async household(
+		chatKey: string,
+		data: ChatData,
+		userKey?: string,
+	): Promise<Household | null> {
+		const store = this.deps.households;
+		let h = await store.byChat(chatKey);
+		if (!h && data.link) {
+			h = await store.bySheet(data.link.sheetId);
+			if (!h) {
+				const linkedBy = data.link.linkedBy;
+				const owner =
+					Object.keys(this.deps.allowedUsers).find(
+						(key) => this.deps.allowedUsers[key] === linkedBy,
+					) ??
+					userKey ??
+					Object.keys(this.deps.allowedUsers)[0] ??
+					"";
+				const link = data.link;
+				// 같은 시트의 다른 채팅방이 동시에 먼저 만들었으면 그 가구를 씀 (시트 하나 = 가구 하나)
+				h = await store
+					.create({ owner, members: { ...this.deps.allowedUsers }, link })
+					.catch(async (error: unknown) => {
+						const made = await store.bySheet(link.sheetId);
+						if (!made) throw error;
+						return made;
+					});
+			}
+			await store.attachChat(h.id, chatKey);
+			this.deps.log?.("예전 채팅방을 가구로 옮김");
+		}
+		data.link = h?.link ?? null;
+		data.payers = h ? [...new Set(Object.values(h.members))] : [];
+		return h;
+	}
+
+	/** 허용된 사용자인데 가구 멤버가 아니면 멤버로 추가 (G2-1: ALLOWED_USERS가 곧 한 가구) */
+	private async memberName(
+		h: Household | null,
+		userKey: string,
+		data: ChatData,
+	): Promise<string | null> {
+		const known = h?.members[userKey];
+		if (known) return known;
+		const allowed = this.deps.allowedUsers[userKey];
+		if (!allowed) return null;
+		if (!h) return allowed;
+		const name = uniqueName(h.members, userKey, allowed);
+		await this.deps.households.addMember(h.id, userKey, name);
+		h.members[userKey] = name;
+		data.payers = [...new Set(Object.values(h.members))];
+		return name;
+	}
+
+	/** 시트 연결 성공 뒤 가구에 저장: 새 가구 / 연결 바꾸기 / 그 시트를 쓰는 가구에 이 채팅방 합치기 */
+	private async saveLink(msg: IncomingMessage, h: Household | null, data: ChatData): Promise<void> {
+		const link = data.link;
+		if (!link) return;
+		const store = this.deps.households;
+		const holder = await store.bySheet(link.sheetId);
+		if (holder && holder.id !== h?.id) await store.attachChat(holder.id, msg.chatKey);
+		else if (h) await store.setLink(h.id, link);
+		else {
+			const created = await store.create({
+				owner: msg.userKey,
+				members: { ...this.deps.allowedUsers },
+				link,
+			});
+			await store.attachChat(created.id, msg.chatKey);
+		}
+		await this.household(msg.chatKey, data);
+	}
+
+	/** 다른 가구가 쓰는 시트이고 그 가구의 멤버가 아니면 연결을 막는 안내 (시트 하나 = 가구 하나) */
+	private async sheetTaken(
+		sheetId: string,
+		h: Household | null,
+		userKey: string,
+	): Promise<string | null> {
+		const holder = await this.deps.households.bySheet(sheetId);
+		if (!holder || holder.id === h?.id || holder.members[userKey]) return null;
+		return fmt.SHEET_TAKEN;
+	}
+
 	// ── 입구 ────────────────────────────────────────────────────
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
-		const payer = this.deps.allowedUsers[msg.userKey];
+		const h = await this.household(msg.chatKey, data, msg.userKey);
+		const payer = await this.memberName(h, msg.userKey, data);
 		if (!payer) return []; // 허용되지 않은 사용자는 무시 (FR-17)
 		pruneDrafts(data, this.now().getTime());
 
@@ -112,13 +208,21 @@ export class Agent {
 		if (msg.command === "sync")
 			return [data.link ? await syncCommand(this.deps.sheetsApi, this.sheet(data)) : welcome(data)];
 		if (msg.command === "delete") return [data.link ? await this.removalList(data) : welcome(data)];
-		if (msg.command === "weekly") return [(await this.weeklyReport(data))?.reply ?? welcome(data)];
+		if (msg.command === "weekly")
+			return [(await this.weeklyReport(msg.chatKey, data))?.reply ?? welcome(data)];
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 
-		if (data.awaitingSheetUrl)
-			return [
-				await linkSheet(msg.text, data, { payer, stamp: this.clock().stamp }, this.deps.sheetsApi),
-			];
+		if (data.awaitingSheetUrl) {
+			const reply = await linkSheet(
+				msg.text,
+				data,
+				{ payer, stamp: this.clock().stamp },
+				this.deps.sheetsApi,
+				(sheetId) => this.sheetTaken(sheetId, h, msg.userKey),
+			);
+			if (!data.awaitingSheetUrl) await this.saveLink(msg, h, data); // 연결 성공
+			return [reply];
+		}
 		if (!data.link) return [welcome(data)]; // 시트가 없으면 첫 메시지에 온보딩 (FR-01)
 
 		const today = this.clock().date;
@@ -140,7 +244,11 @@ export class Agent {
 	 * 주간 보고서 (F2): 지난 일~토 7일 지출 요약. 시트가 연결되지 않았으면 null.
 	 * week: 보고한 주의 마지막 날(토). 같은 주를 두 번 보내지 않는 데 씀
 	 */
-	async weeklyReport(data: ChatData): Promise<{ reply: Reply; week: string } | null> {
+	async weeklyReport(
+		chatKey: string,
+		data: ChatData,
+	): Promise<{ reply: Reply; week: string } | null> {
+		await this.household(chatKey, data);
 		if (!data.link) return null;
 		const today = this.clock().date;
 		const range = lastWeek(today);
@@ -536,7 +644,7 @@ export class Agent {
 			const month = monthTotalOf(records, draft.date!.slice(0, 7));
 			const note = await this.syncOutput(data, records, draft.date!, "income"); // E3
 			return {
-				text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}${note}`,
+				text: `${done}\n${fmt.monthIncomeText(month, this.payersOf(data), clock.date)}${note}`,
 				choices,
 			};
 		}
@@ -544,7 +652,10 @@ export class Agent {
 		const outputNote = await this.syncOutput(data, records, draft.date!);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
-		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}`, choices };
+		return {
+			text: `${done}\n${fmt.dailyTotalText(total, this.payersOf(data))}${outputNote}`,
+			choices,
+		};
 	}
 
 	// ── 기록 삭제 (F1) ──────────────────────────────────────────
@@ -632,8 +743,12 @@ export class Agent {
 		delete data.removals![id];
 		const summary =
 			removal.kind === "income"
-				? fmt.monthIncomeText(monthTotalOf(records, record.date.slice(0, 7)), this.payers, today)
-				: fmt.dailyTotalText(dailyTotalOf(records, today), this.payers);
+				? fmt.monthIncomeText(
+						monthTotalOf(records, record.date.slice(0, 7)),
+						this.payersOf(data),
+						today,
+					)
+				: fmt.dailyTotalText(dailyTotalOf(records, today), this.payersOf(data));
 		const note = await this.syncOutput(data, records, record.date, removal.kind);
 		return { text: `${fmt.removedText(removal.kind, record, today)}\n${summary}${note}` };
 	}
@@ -661,7 +776,7 @@ export class Agent {
 		return {
 			text:
 				`원래 내역(${fmt.shortDay(target.date, today)} ${target.merchantItems} ${fmt.won(target.amount)})을 지웠어요 🗑\n` +
-				fmt.dailyTotalText(total, this.payers) +
+				fmt.dailyTotalText(total, this.payersOf(data)) +
 				outputNote,
 		};
 	}

@@ -1,0 +1,166 @@
+/**
+ * 가구 저장소: D1(`gachi-usage`) 표 3개 (G2).
+ * - households: 가구 하나 = 한 줄 (owner, 연결된 시트). 시트 ID는 겹칠 수 없음 (시트 하나 = 가구 하나)
+ * - household_members: 가구의 멤버와 이름
+ * - household_chats: 채팅방 → 가구
+ * 표는 처음 쓸 때 만듭니다. 결제 내용은 저장하지 않습니다.
+ */
+import type { ChatLink } from "../core/chatData.ts";
+import type { Household, HouseholdStore } from "../core/households.ts";
+
+const SCHEMA = [
+	`CREATE TABLE IF NOT EXISTS households (
+		id TEXT PRIMARY KEY,
+		owner TEXT NOT NULL,
+		sheet_id TEXT UNIQUE,
+		ledger_tab TEXT,
+		linked_by TEXT,
+		linked_at TEXT,
+		created_at TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS household_members (
+		household_id TEXT NOT NULL,
+		user_key TEXT NOT NULL,
+		name TEXT NOT NULL,
+		joined_at TEXT NOT NULL,
+		PRIMARY KEY (household_id, user_key)
+	)`,
+	`CREATE TABLE IF NOT EXISTS household_chats (
+		chat_key TEXT PRIMARY KEY,
+		household_id TEXT NOT NULL,
+		attached_at TEXT NOT NULL
+	)`,
+];
+
+interface HouseholdRow {
+	id: string;
+	owner: string;
+	sheet_id: string | null;
+	ledger_tab: string | null;
+	linked_by: string | null;
+	linked_at: string | null;
+}
+
+export class D1HouseholdStore implements HouseholdStore {
+	private ready = false;
+	constructor(
+		private readonly db: D1Database,
+		private readonly now: () => Date = () => new Date(),
+	) {}
+
+	private async init() {
+		if (this.ready) return;
+		await this.db.batch(SCHEMA.map((sql) => this.db.prepare(sql)));
+		this.ready = true;
+	}
+
+	private stamp() {
+		return this.now().toISOString();
+	}
+
+	private async load(row: HouseholdRow | null): Promise<Household | null> {
+		if (!row) return null;
+		const members = await this.db
+			.prepare(
+				"SELECT user_key, name FROM household_members WHERE household_id = ? ORDER BY joined_at",
+			)
+			.bind(row.id)
+			.all<{ user_key: string; name: string }>();
+		const link: ChatLink | null = row.sheet_id
+			? {
+					sheetId: row.sheet_id,
+					ledgerTab: row.ledger_tab ?? "",
+					linkedBy: row.linked_by ?? "",
+					linkedAt: row.linked_at ?? "",
+				}
+			: null;
+		return {
+			id: row.id,
+			owner: row.owner,
+			members: Object.fromEntries(members.results.map((m) => [m.user_key, m.name])),
+			link,
+		};
+	}
+
+	async byChat(chatKey: string) {
+		await this.init();
+		const row = await this.db
+			.prepare(
+				"SELECT h.* FROM households h JOIN household_chats c ON c.household_id = h.id WHERE c.chat_key = ?",
+			)
+			.bind(chatKey)
+			.first<HouseholdRow>();
+		return this.load(row);
+	}
+
+	async bySheet(sheetId: string) {
+		await this.init();
+		const row = await this.db
+			.prepare("SELECT * FROM households WHERE sheet_id = ?")
+			.bind(sheetId)
+			.first<HouseholdRow>();
+		return this.load(row);
+	}
+
+	async create(init: Omit<Household, "id">) {
+		await this.init();
+		const id = crypto.randomUUID();
+		const at = this.stamp();
+		const l = init.link;
+		await this.db.batch([
+			this.db
+				.prepare(
+					"INSERT INTO households (id, owner, sheet_id, ledger_tab, linked_by, linked_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+				)
+				.bind(
+					id,
+					init.owner,
+					l?.sheetId ?? null,
+					l?.ledgerTab ?? null,
+					l?.linkedBy ?? null,
+					l?.linkedAt ?? null,
+					at,
+				),
+			...Object.entries(init.members).map(([userKey, name]) =>
+				this.db
+					.prepare(
+						"INSERT INTO household_members (household_id, user_key, name, joined_at) VALUES (?, ?, ?, ?)",
+					)
+					.bind(id, userKey, name, at),
+			),
+		]);
+		return { id, ...structuredClone(init) };
+	}
+
+	async attachChat(householdId: string, chatKey: string) {
+		await this.init();
+		await this.db
+			.prepare(
+				"INSERT INTO household_chats (chat_key, household_id, attached_at) VALUES (?, ?, ?) " +
+					"ON CONFLICT (chat_key) DO UPDATE SET household_id = excluded.household_id, attached_at = excluded.attached_at",
+			)
+			.bind(chatKey, householdId, this.stamp())
+			.run();
+	}
+
+	async setLink(householdId: string, link: ChatLink) {
+		await this.init();
+		await this.db
+			.prepare(
+				"UPDATE households SET sheet_id = ?, ledger_tab = ?, linked_by = ?, linked_at = ? WHERE id = ?",
+			)
+			.bind(link.sheetId, link.ledgerTab, link.linkedBy, link.linkedAt, householdId)
+			.run();
+	}
+
+	async addMember(householdId: string, userKey: string, name: string) {
+		await this.init();
+		await this.db
+			.prepare(
+				"INSERT INTO household_members (household_id, user_key, name, joined_at) VALUES (?, ?, ?, ?) " +
+					"ON CONFLICT (household_id, user_key) DO UPDATE SET name = excluded.name",
+			)
+			.bind(householdId, userKey, name, this.stamp())
+			.run();
+	}
+}
