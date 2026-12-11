@@ -13,7 +13,14 @@
  * 수입(E2): 입금 문자·"월급 380만원 들어왔어" → 같은 흐름 → `수입내역` 탭에 기록 → 그 달 수입 합계
  */
 import { parseAmountAnswer, parseDateAnswer } from "./answers.ts";
-import { type ChatData, dropDraft, type PendingDraft, pruneDrafts } from "./chatData.ts";
+import {
+	addRemoval,
+	type ChatData,
+	dropDraft,
+	type PendingDraft,
+	pruneDrafts,
+	type Removal,
+} from "./chatData.ts";
 import { parseCardMessage } from "./cardParser.ts";
 import { DEFAULT_INCOME_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
 import { nowIn } from "./dates.ts";
@@ -101,6 +108,7 @@ export class Agent {
 		if (msg.command === "report") return [await this.report()];
 		if (msg.command === "sync")
 			return [data.link ? await syncCommand(this.deps.sheetsApi, this.sheet(data)) : welcome(data)];
+		if (msg.command === "delete") return [data.link ? await this.removalList(data) : welcome(data)];
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 
 		if (data.awaitingSheetUrl)
@@ -398,6 +406,8 @@ export class Agent {
 	private async onAction(msg: IncomingMessage, payer: string, data: ChatData): Promise<Reply> {
 		const [kind, draftId = "", extra = ""] = (msg.action ?? "").split(":");
 		if (kind === "onboard") return startLinking(data, draftId === "new", this.deps.serviceEmail);
+		if (kind === "rm" || kind === "rmok" || kind === "rmno")
+			return this.onRemoval(kind, draftId, data);
 
 		const pending = data.drafts[draftId];
 		if (!pending) return { text: fmt.EXPIRED }; // EX-10
@@ -457,6 +467,7 @@ export class Agent {
 		}
 		const income = draft.kind === "income";
 		let records: LedgerRecord[];
+		let rowNumber: number;
 		try {
 			const sheet = income ? await this.incomeSheet(data) : this.sheet(data);
 			if (draft.transaction_type === "approval" && !pending.duplicateChecked) {
@@ -479,7 +490,7 @@ export class Agent {
 					};
 				}
 			}
-			await sheet.append(row);
+			rowNumber = await sheet.append(row);
 			records = await sheet.records(); // 한 번 읽어 합계와 출력 반영에 같이 씀
 		} catch (error) {
 			return {
@@ -488,19 +499,114 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
+		const choices = this.undoChoice(data, income ? "income" : "expense", records, rowNumber);
 		if (income) {
 			let done = "수입 기록했어요 ✅";
 			if (draft.date !== clock.date)
 				done += ` (${fmt.shortDay(draft.date, clock.date)} 수입으로 기록)`;
 			const month = monthTotalOf(records, draft.date!.slice(0, 7));
 			const note = await this.syncOutput(data, records, draft.date!, "income"); // E3
-			return { text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}${note}` };
+			return {
+				text: `${done}\n${fmt.monthIncomeText(month, this.payers, clock.date)}${note}`,
+				choices,
+			};
 		}
 		const total = dailyTotalOf(records, clock.date);
 		const outputNote = await this.syncOutput(data, records, draft.date!);
 		let done = "기록했어요 ✅";
 		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
-		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}` };
+		return { text: `${done}\n${fmt.dailyTotalText(total, this.payers)}${outputNote}`, choices };
+	}
+
+	// ── 기록 삭제 (F1) ──────────────────────────────────────────
+	/** 방금 기록한 줄의 [↩️ 방금 기록 취소] 버튼 (줄을 못 찾으면 버튼 없음) */
+	private undoChoice(
+		data: ChatData,
+		kind: Removal["kind"],
+		records: LedgerRecord[],
+		rowNumber: number,
+	): Choice[] {
+		const record = records.find((r) => r.rowNumber === rowNumber);
+		if (!record) return [];
+		const id = addRemoval(data, this.newId(), { kind, record, createdAt: this.now().getTime() });
+		return [{ label: fmt.UNDO_LABEL, action: `rm:${id}` }];
+	}
+
+	/** /delete: 지출내역·수입내역에서 최근에 기록한 10건을 버튼으로 */
+	private async removalList(data: ChatData): Promise<Reply> {
+		let recent: Omit<Removal, "createdAt">[];
+		try {
+			const expense = this.sheet(data);
+			const id = expense.spreadsheetId;
+			const hasIncome = (await this.deps.sheetsApi.listSheets(id)).some(
+				(s) => s.title === INCOME_TAB,
+			);
+			const [spent, earned] = await Promise.all([
+				expense.records(),
+				hasIncome ? new LedgerSheet(this.deps.sheetsApi, id, INCOME_TAB).records() : [],
+			]);
+			recent = [
+				...spent.map((record) => ({ kind: "expense" as const, record })),
+				...earned.map((record) => ({ kind: "income" as const, record })),
+			]
+				.sort(
+					(a, b) =>
+						b.record.enteredAt.localeCompare(a.record.enteredAt) ||
+						b.record.rowNumber - a.record.rowNumber,
+				)
+				.slice(0, 10);
+		} catch (error) {
+			return { text: sheetFailure(error).message };
+		}
+		if (!recent.length) return { text: fmt.NOTHING_TO_REMOVE };
+		const { date: today, ms } = this.clock();
+		const choices = recent.map((r) => ({
+			label: fmt.removalLabel(r.kind, r.record, today),
+			action: `rm:${addRemoval(data, this.newId(), { ...r, createdAt: ms })}`,
+		}));
+		return {
+			text: fmt.REMOVE_LIST,
+			choices: [...choices, { label: "❌ 그만두기", action: "rmno:" }],
+		};
+	}
+
+	/** 삭제 버튼: rm → 확인 묻기, rmok → 지우기, rmno → 그대로 두기 */
+	private async onRemoval(kind: string, id: string, data: ChatData): Promise<Reply> {
+		const removal = data.removals?.[id];
+		if (kind === "rmno") {
+			if (removal) delete data.removals![id];
+			return { text: fmt.REMOVE_KEPT };
+		}
+		if (!removal) return { text: fmt.EXPIRED };
+		const today = this.clock().date;
+		const { record } = removal;
+		if (kind === "rm")
+			return {
+				text: fmt.removalQuestion(removal.kind, record, today),
+				choices: [
+					{ label: "🗑 지우기", action: `rmok:${id}` },
+					{ label: "그대로 두기", action: `rmno:${id}` },
+				],
+			};
+		let records: LedgerRecord[];
+		try {
+			const expense = this.sheet(data);
+			const sheet =
+				removal.kind === "income"
+					? new LedgerSheet(this.deps.sheetsApi, expense.spreadsheetId, INCOME_TAB)
+					: expense;
+			await sheet.delete(record);
+			records = await sheet.records();
+		} catch (error) {
+			return { text: sheetFailure(error).message };
+		}
+		delete data.removals![id];
+		const summary =
+			removal.kind === "income"
+				? fmt.monthIncomeText(monthTotalOf(records, record.date.slice(0, 7)), this.payers, today)
+				: fmt.dailyTotalText(dailyTotalOf(records, today), this.payers);
+		const note = await this.syncOutput(data, records, record.date, removal.kind);
+		return { text: `${fmt.removedText(removal.kind, record, today)}\n${summary}${note}` };
 	}
 
 	private async deleteOriginal(

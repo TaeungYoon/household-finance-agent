@@ -255,14 +255,23 @@ describe("중복 후보·삭제 (EX-05, EX-06)", () => {
 		await sheet.delete((await sheet.similar(DAY, 32000))[0]);
 		expect((await sheet.records()).map((r) => r.amount)).toEqual([10000]);
 	});
-	it("그사이 시트가 바뀌었으면 지우지 않음", async () => {
+	it("줄 번호가 밀려도 같은 내용의 줄을 찾아 지움 (F1)", async () => {
 		const { api, sheet } = await linked();
 		await sheet.append(row({ amount: 10000 }));
 		await sheet.append(row({ amount: 32000, merchant: "쿠팡" }));
+		await sheet.append(row({ amount: 5000, merchant: "편의점" }));
 		const target = (await sheet.similar(DAY, 32000))[0];
-		api.tab(LEDGER_TAB).grid.splice(1, 1); // 부부가 첫 기록을 지움 → 줄 번호가 밀림
+		api.tab(LEDGER_TAB).grid.splice(1, 1); // 첫 기록을 먼저 지움 → 줄 번호가 밀림
+		await sheet.delete(target);
+		expect((await sheet.records()).map((r) => r.amount)).toEqual([5000]);
+	});
+	it("그사이 그 줄의 내용이 바뀌었으면 지우지 않음", async () => {
+		const { api, sheet } = await linked();
+		await sheet.append(row({ amount: 32000, merchant: "쿠팡" }));
+		const target = (await sheet.similar(DAY, 32000))[0];
+		api.tab(LEDGER_TAB).grid[1][4] = "생활용품"; // 부부가 분류를 고침
 		await expect(sheet.delete(target)).rejects.toThrow(SheetError);
-		expect((await sheet.records()).map((r) => r.amount)).toEqual([32000]);
+		expect(await sheet.records()).toHaveLength(1);
 	});
 });
 

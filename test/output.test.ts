@@ -570,3 +570,22 @@ describe("수입 대화 흐름과 출력 (E3)", () => {
 		expect(done.text).toContain("수입내역에는 기록됐어요");
 	});
 });
+
+describe("기록 삭제와 출력 (F1)", () => {
+	it("지우면 출력 탭의 같이장부 줄도 사라짐", async () => {
+		const h = await Harness.create();
+		await h.link();
+		h.api.tab(OUT).grid = outputTab();
+		h.api.tabs.push({
+			title: OUTPUT_CONFIG_TAB,
+			sheetId: 900,
+			grid: DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => [...r]),
+		});
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect(h.api.tab(OUT).grid.some((r) => r[8] === "같이장부")).toBe(true);
+		const removed = await h.press(await h.press(done, "↩️"), "🗑");
+		expect(removed.text).not.toContain("⚠️");
+		expect(h.api.tab(OUT).grid.some((r) => r[8] === "같이장부")).toBe(false);
+		expect(h.api.tab(OUT).grid[3][5]).toBe("12월 월급"); // 직접 쓴 줄은 그대로
+	});
+});

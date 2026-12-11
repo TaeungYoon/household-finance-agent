@@ -421,12 +421,21 @@ export class LedgerSheet {
 	}
 
 	/**
-	 * 기록 한 줄을 지웁니다 (EX-05 원래 내역 삭제).
-	 * 읽은 뒤 부부가 시트를 고쳐 줄 번호가 밀렸을 수 있으므로, 지우기 직전에 같은 내용인지 확인합니다.
+	 * 기록 한 줄을 지웁니다 (EX-05 원래 내역 삭제, F1 기록 삭제).
+	 * 읽은 뒤 줄 번호가 밀렸을 수 있으므로(다른 줄을 먼저 지움, 부부가 시트를 고침) 지우기 직전에
+	 * 같은 내용의 줄을 다시 찾습니다. 원래 줄 번호에 있으면 그 줄, 아니면 같은 내용의 첫 줄.
+	 * 같은 내용이 없으면 지우지 않습니다.
 	 */
 	async delete(record: LedgerRecord): Promise<void> {
-		const current = (await this.records()).find((r) => r.rowNumber === record.rowNumber);
-		if (!current || JSON.stringify(current) !== JSON.stringify(record)) {
+		const { rowNumber: _row, ...content } = record;
+		const same = (r: LedgerRecord) => {
+			const { rowNumber: _r, ...other } = r;
+			return JSON.stringify(other) === JSON.stringify(content);
+		};
+		const records = await this.records();
+		const current =
+			records.find((r) => r.rowNumber === record.rowNumber && same(r)) ?? records.find(same);
+		if (!current) {
 			throw new SheetError("시트 내용이 바뀌어서 지우지 않았어요. 시트에서 직접 확인해 주세요");
 		}
 		const sheet = (await this.api.listSheets(this.spreadsheetId)).find(
@@ -440,8 +449,8 @@ export class LedgerSheet {
 					range: {
 						sheetId: sheet.sheetId,
 						dimension: "ROWS",
-						startIndex: record.rowNumber - 1,
-						endIndex: record.rowNumber,
+						startIndex: current.rowNumber - 1,
+						endIndex: current.rowNumber,
 					},
 				},
 			},
