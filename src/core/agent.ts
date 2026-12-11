@@ -37,7 +37,8 @@ import {
 	parseDraft,
 	updateDraft,
 } from "./models.ts";
-import { type Household, type HouseholdStore, uniqueName } from "./households.ts";
+import type { HouseholdStore } from "./households.ts";
+import { Membership } from "./members.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
 import { syncAfterChange, syncCommand } from "./outputSync.ts";
 import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
@@ -49,9 +50,14 @@ export type { ChatData, ChatLink, PendingDraft } from "./chatData.ts";
 export { DRAFT_TTL_MS, emptyChat, migrateChat } from "./chatData.ts";
 
 export interface AgentDeps {
-	allowedUsers: Record<string, string>; // "telegram:111" → "철수"
+	/** 새 가계부를 만들 수 있는 사람(베타 명단, G2-2) "telegram:111" → "철수"(이름은 없어도 됨). 비어 있으면 누구나 */
+	allowedUsers: Record<string, string>;
+	/** 운영자 (/report) */
+	admins: string[];
 	/** 가구(시트·멤버) 저장소 (G2) */
 	households: HouseholdStore;
+	/** 초대 코드 → 초대 링크 (G2-2) */
+	inviteLink?: (code: string) => Promise<string>;
 	timezone: string;
 	serviceEmail: string;
 	extractor: Extractor;
@@ -77,10 +83,18 @@ const tidy = (p: PendingDraft, d: ExpenseDraft) => normalize(d, p.categories, in
 export class Agent {
 	private readonly now: () => Date;
 	private readonly newId: () => string;
+	private readonly members: Membership;
 
 	constructor(private readonly deps: AgentDeps) {
 		this.now = deps.now ?? (() => new Date());
 		this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 6));
+		this.members = new Membership({
+			households: deps.households,
+			betaUsers: deps.allowedUsers,
+			inviteLink: deps.inviteLink,
+			now: this.now,
+			log: deps.log,
+		});
 	}
 
 	private clock() {
@@ -103,127 +117,70 @@ export class Agent {
 
 	/** 결제자 목록 (가구 멤버 이름, 오늘 총지출의 사람별 합계 등) */
 	private payersOf(data: ChatData): string[] {
-		return data.payers ?? [];
+		return [...new Set(Object.values(data.members ?? {}))];
 	}
 
 	/**
-	 * 이 채팅방의 가구를 찾아 시트 연결·멤버를 ChatData에 복사합니다 (G2).
-	 * 가구가 없는데 시트가 연결된 예전 채팅방이면 가구로 옮깁니다. 같은 시트를 쓰는 가구가
-	 * 이미 있으면(같은 부부의 1:1 대화와 단톡방) 그 가구에 합칩니다.
+	 * 가구가 연결되지 않은 채팅방의 첫 안내: 내가 멤버인 가구를 여기서 쓰기 버튼 +
+	 * (새 가계부를 만들 수 있으면) 시트 연결 안내. 둘 다 없으면 베타 안내 (명령이 아니면 한 번만)
 	 */
-	private async household(
-		chatKey: string,
-		data: ChatData,
-		userKey?: string,
-	): Promise<Household | null> {
-		const store = this.deps.households;
-		let h = await store.byChat(chatKey);
-		if (!h && data.link) {
-			h = await store.bySheet(data.link.sheetId);
-			if (!h) {
-				const linkedBy = data.link.linkedBy;
-				const owner =
-					Object.keys(this.deps.allowedUsers).find(
-						(key) => this.deps.allowedUsers[key] === linkedBy,
-					) ??
-					userKey ??
-					Object.keys(this.deps.allowedUsers)[0] ??
-					"";
-				const link = data.link;
-				// 같은 시트의 다른 채팅방이 동시에 먼저 만들었으면 그 가구를 씀 (시트 하나 = 가구 하나)
-				h = await store
-					.create({ owner, members: { ...this.deps.allowedUsers }, link })
-					.catch(async (error: unknown) => {
-						const made = await store.bySheet(link.sheetId);
-						if (!made) throw error;
-						return made;
-					});
-			}
-			await store.attachChat(h.id, chatKey);
-			this.deps.log?.("예전 채팅방을 가구로 옮김");
+	private async welcome(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
+		const current = data.link ? `use:${(await this.deps.households.byChat(msg.chatKey))?.id}` : "";
+		const use = (await this.members.useChoices(msg.userKey)).filter((c) => c.action !== current);
+		if (this.members.canCreate(msg.userKey)) {
+			const reply = welcome(data);
+			return [{ ...reply, choices: [...use, ...(reply.choices ?? [])] }];
 		}
-		data.link = h?.link ?? null;
-		data.payers = h ? [...new Set(Object.values(h.members))] : [];
-		return h;
-	}
-
-	/** 허용된 사용자인데 가구 멤버가 아니면 멤버로 추가 (G2-1: ALLOWED_USERS가 곧 한 가구) */
-	private async memberName(
-		h: Household | null,
-		userKey: string,
-		data: ChatData,
-	): Promise<string | null> {
-		const known = h?.members[userKey];
-		if (known) return known;
-		const allowed = this.deps.allowedUsers[userKey];
-		if (!allowed) return null;
-		if (!h) return allowed;
-		const name = uniqueName(h.members, userKey, allowed);
-		await this.deps.households.addMember(h.id, userKey, name);
-		h.members[userKey] = name;
-		data.payers = [...new Set(Object.values(h.members))];
-		return name;
-	}
-
-	/** 시트 연결 성공 뒤 가구에 저장: 새 가구 / 연결 바꾸기 / 그 시트를 쓰는 가구에 이 채팅방 합치기 */
-	private async saveLink(msg: IncomingMessage, h: Household | null, data: ChatData): Promise<void> {
-		const link = data.link;
-		if (!link) return;
-		const store = this.deps.households;
-		const holder = await store.bySheet(link.sheetId);
-		if (holder && holder.id !== h?.id) await store.attachChat(holder.id, msg.chatKey);
-		else if (h) await store.setLink(h.id, link);
-		else {
-			const created = await store.create({
-				owner: msg.userKey,
-				members: { ...this.deps.allowedUsers },
-				link,
-			});
-			await store.attachChat(created.id, msg.chatKey);
-		}
-		await this.household(msg.chatKey, data);
-	}
-
-	/** 다른 가구가 쓰는 시트이고 그 가구의 멤버가 아니면 연결을 막는 안내 (시트 하나 = 가구 하나) */
-	private async sheetTaken(
-		sheetId: string,
-		h: Household | null,
-		userKey: string,
-	): Promise<string | null> {
-		const holder = await this.deps.households.bySheet(sheetId);
-		if (!holder || holder.id === h?.id || holder.members[userKey]) return null;
-		return fmt.SHEET_TAKEN;
+		if (use.length) return [{ text: fmt.CHOOSE_HOUSEHOLD, choices: use }];
+		if (msg.command !== "start" && data.closedNoticeSent) return [];
+		data.closedNoticeSent = true;
+		// 베타 명단에 넣을 때 쓰도록 ID만 남김 (이름·내용은 남기지 않음)
+		this.deps.log?.(`베타 명단에 없는 사용자: ${msg.userKey} (넣으려면 ALLOWED_USERS에 추가)`);
+		return [{ text: fmt.BETA_CLOSED }];
 	}
 
 	// ── 입구 ────────────────────────────────────────────────────
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
-		const h = await this.household(msg.chatKey, data, msg.userKey);
-		const payer = await this.memberName(h, msg.userKey, data);
-		if (!payer) return []; // 허용되지 않은 사용자는 무시 (FR-17)
+		const h = await this.members.resolve(msg.chatKey, data, msg.userKey);
 		pruneDrafts(data, this.now().getTime());
+		const [kind = "", target = ""] = (msg.action ?? "").split(/:(.*)/s);
 
-		if (msg.command === "start") return [welcome(data)];
+		// 초대 링크 (/start join_코드)
+		if (msg.command === "start" && msg.args?.startsWith("join_"))
+			return [await this.members.join(msg, h, data, msg.args.slice("join_".length))];
+		// 가구가 있는 채팅방(단톡방)에서 멤버가 아닌 사람: owner에게 승인을 물음 (처리하지 않음)
+		if (h && !(msg.userKey in h.members)) return this.members.stranger(msg, h, data);
+		if (h && (kind === "joinok" || kind === "joinno"))
+			return [await this.members.decide(msg, h, data, kind === "joinok", target)];
+		if (kind === "use") return [await this.members.use(msg, data, target)];
+		const payer = h?.members[msg.userKey] ?? this.members.newcomerName(msg);
+
+		if (msg.command === "report")
+			return [
+				this.deps.admins.includes(msg.userKey) ? await this.report() : { text: fmt.ADMIN_ONLY },
+			];
+		if (!h || !data.link) {
+			// 가구가 없는 채팅방: 연결 안내·시트 주소 받기만
+			if (kind === "onboard") {
+				if (!this.members.canCreate(msg.userKey)) return this.welcome(msg, data);
+				return [await this.onAction(msg, payer, data)];
+			}
+			if (data.awaitingSheetUrl && !msg.command && this.members.canCreate(msg.userKey))
+				return [await this.linkSheet(msg, payer, h, data)];
+			return this.welcome(msg, data);
+		}
+
+		if (msg.command === "start") return this.welcome(msg, data);
 		if (msg.command === "sheet") return [sheetInfo(data)];
-		if (msg.command === "report") return [await this.report()];
-		if (msg.command === "sync")
-			return [data.link ? await syncCommand(this.deps.sheetsApi, this.sheet(data)) : welcome(data)];
-		if (msg.command === "delete") return [data.link ? await this.removalList(data) : welcome(data)];
+		if (msg.command === "sync") return [await syncCommand(this.deps.sheetsApi, this.sheet(data))];
+		if (msg.command === "delete") return [await this.removalList(data)];
 		if (msg.command === "weekly")
 			return [(await this.weeklyReport(msg.chatKey, data))?.reply ?? welcome(data)];
+		if (msg.command === "invite") return [await this.members.invite(msg, h)];
+		if (msg.command === "name") return [await this.members.rename(msg, h, data)];
+		if (kind === "onboard" && msg.userKey !== h.owner) return [{ text: fmt.OWNER_ONLY }]; // 다른 시트로 바꾸기
 		if (msg.action) return [await this.onAction(msg, payer, data)];
-
-		if (data.awaitingSheetUrl) {
-			const reply = await linkSheet(
-				msg.text,
-				data,
-				{ payer, stamp: this.clock().stamp },
-				this.deps.sheetsApi,
-				(sheetId) => this.sheetTaken(sheetId, h, msg.userKey),
-			);
-			if (!data.awaitingSheetUrl) await this.saveLink(msg, h, data); // 연결 성공
-			return [reply];
-		}
-		if (!data.link) return [welcome(data)]; // 시트가 없으면 첫 메시지에 온보딩 (FR-01)
+		if (data.awaitingSheetUrl) return [await this.linkSheet(msg, payer, h, data)];
 
 		const today = this.clock().date;
 		const isNewExpense =
@@ -240,6 +197,24 @@ export class Agent {
 		return [await this.extract(msg, payer, data)];
 	}
 
+	/** 시트 주소를 받아 연결하고 가구에 저장 (FR-02~04, G2) */
+	private async linkSheet(
+		msg: IncomingMessage,
+		payer: string,
+		h: Awaited<ReturnType<Membership["resolve"]>>,
+		data: ChatData,
+	): Promise<Reply> {
+		const reply = await linkSheet(
+			msg.text,
+			data,
+			{ payer, stamp: this.clock().stamp },
+			this.deps.sheetsApi,
+			(sheetId) => this.members.sheetTaken(sheetId, h, msg.userKey),
+		);
+		if (!data.awaitingSheetUrl) await this.members.saveLink(msg, h, data); // 연결 성공
+		return reply;
+	}
+
 	/**
 	 * 주간 보고서 (F2): 지난 일~토 7일 지출 요약. 시트가 연결되지 않았으면 null.
 	 * week: 보고한 주의 마지막 날(토). 같은 주를 두 번 보내지 않는 데 씀
@@ -248,7 +223,7 @@ export class Agent {
 		chatKey: string,
 		data: ChatData,
 	): Promise<{ reply: Reply; week: string } | null> {
-		await this.household(chatKey, data);
+		await this.members.resolve(chatKey, data);
 		if (!data.link) return null;
 		const today = this.clock().date;
 		const range = lastWeek(today);
@@ -271,7 +246,7 @@ export class Agent {
 
 	/** 처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). busy: 앞의 입력을 처리 중인지 */
 	progressText(msg: IncomingMessage, data: ChatData, busy: boolean): string | null {
-		if (!this.deps.allowedUsers[msg.userKey]) return null; // 허용되지 않은 사용자에게는 아무것도 보내지 않음
+		if (!data.members?.[msg.userKey]) return null; // 멤버가 아니면 아무것도 보내지 않음 (G2-2)
 		if (!data.link || data.awaitingSheetUrl || msg.action || msg.command) return null;
 		if (msg.image == null && msg.text == null) return null;
 		if (busy) return fmt.QUEUED;

@@ -92,15 +92,6 @@ describe("가구 (G2-1)", () => {
 		expect(await h.households.byChat(CHAT)).toBeNull();
 	});
 
-	it("허용 사용자인데 가구 멤버가 아니면 멤버로 추가 (이름이 겹치면 숫자)", async () => {
-		const h = await Harness.create();
-		await h.link();
-		const household = (await h.households.byChat(CHAT))!;
-		h.households.households.get(household.id)!.members = { [CHEOLSU]: "영희" };
-		await h.say({ command: "sheet" }, YEONGHUI);
-		expect((await h.households.byChat(CHAT))?.members[YEONGHUI]).toBe("영희2");
-	});
-
 	it("/weekly: 예전 채팅방도 가구로 옮겨 보고서를 만듦", async () => {
 		const h = await Harness.create();
 		await h.link();

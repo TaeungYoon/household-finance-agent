@@ -47,7 +47,7 @@ async function setup(delayMs = 0) {
 	const kv = new MemoryKV();
 	const processor = new ChatProcessor(h.agent, channel, kv, { progressEveryMs: 40 });
 	const run = async (item: Omit<QueuedMessage, "chatKey" | "userKey">, user = CHEOLSU) => {
-		await processor.receive({ chatKey: CHAT, userKey: user, ...item });
+		await processor.receive({ chatKey: CHAT, userKey: user, group: true, ...item });
 		await processor.drain();
 	};
 	// 시트 연결
@@ -56,6 +56,9 @@ async function setup(delayMs = 0) {
 	await run({
 		text: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
 	});
+	// 영희를 멤버로 승인 (G2-2)
+	await run({ text: "안녕", userName: "영희" }, YEONGHUI);
+	await run({ action: `joinok:${YEONGHUI}` });
 	channel.sent = [];
 	return { h, channel, kv, processor, run };
 }
@@ -86,8 +89,16 @@ describe("채팅방 처리기", () => {
 
 	it("처리 중에 들어온 입력은 순서 안내 후 차례대로 (FR-21)", async () => {
 		const { channel, processor } = await setup(50);
-		await processor.receive({ chatKey: CHAT, userKey: CHEOLSU, imageRef: "receipt_happy_mart.png" });
-		await processor.receive({ chatKey: CHAT, userKey: YEONGHUI, text: sample("card_mcdonalds.txt") });
+		await processor.receive({
+			chatKey: CHAT,
+			userKey: CHEOLSU,
+			imageRef: "receipt_happy_mart.png",
+		});
+		await processor.receive({
+			chatKey: CHAT,
+			userKey: YEONGHUI,
+			text: sample("card_mcdonalds.txt"),
+		});
 		expect(channel.sent.map((m) => m.text)).toEqual([
 			"🧾 영수증 읽는 중이에요… (10초쯤 걸려요)",
 			"⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.",
@@ -97,10 +108,14 @@ describe("채팅방 처리기", () => {
 		expect(channel.sent[1].text).toContain("맥도날드"); // 두 번째 결과가 카드 문자
 	});
 
-	it("허용되지 않은 사용자는 안내도 답도 없음", async () => {
+	it("멤버가 아닌 사람: '읽는 중' 없이 승인 질문 한 번만, 그 뒤로는 답 없음 (G2-2)", async () => {
 		const { channel, run } = await setup();
-		await run({ text: sample("card_mcdonalds.txt") }, "telegram:999");
-		expect(channel.sent).toEqual([]);
+		await run({ text: sample("card_mcdonalds.txt"), userName: "민수" }, "telegram:999");
+		expect(channel.sent.map((m) => m.text)).toEqual([
+			expect.stringContaining("민수님이 이 가계부를 같이 쓰고 싶어 해요"),
+		]);
+		await run({ imageRef: "receipt_happy_mart.png" }, "telegram:999");
+		expect(channel.sent).toHaveLength(1);
 	});
 
 	it("예상하지 못한 오류는 안내하고 다음 입력은 계속 처리", async () => {

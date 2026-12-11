@@ -5,7 +5,8 @@
  * - 버튼을 누르면: 로딩 표시를 끄고, 누른 카드에서 버튼을 없애 "👉 철수: ✅ 기록"처럼 남깁니다 (같은 버튼 다시 누르기 방지).
  * - 사진: 여러 크기 중 긴 변 1280px 이하에서 가장 큰 것을 고릅니다 (텔레그램 사진은 이미 회전되어 있음).
  *   사진은 파일 참조(file_id)만 줄에 넣고, 처리할 때 메모리로만 받습니다 (§5.5 ⑦).
- * - 허용되지 않은 사용자: 답하지 않고, 등록할 수 있게 실행 기록에 ID만 남깁니다 (FR-17).
+ * - 누가 쓸 수 있는지(가구 멤버·승인·베타 명단)는 core가 정합니다 (G2-2). 여기서는 이름·단톡방 여부만 넘깁니다.
+ * - 봇이 단톡방에 초대되면 "가계부 전용 방" 안내를 보냅니다 (단톡방의 모든 메시지를 읽기 때문).
  */
 import type { Channel, QueuedMessage } from "./chat/processor.ts";
 import type { LLMImage } from "./core/llm/base.ts";
@@ -18,6 +19,7 @@ const LONG_LABEL = 12; // 이보다 긴 버튼은 한 줄에 하나
 // ── 텔레그램 업데이트 형식 (쓰는 부분만) ─────────────────────────────
 interface TgUser {
 	id: number;
+	first_name?: string;
 }
 interface TgPhoto {
 	file_id: string;
@@ -26,8 +28,9 @@ interface TgPhoto {
 }
 interface TgMessage {
 	message_id: number;
-	chat: { id: number };
+	chat: { id: number; type?: string };
 	from?: TgUser;
+	new_chat_members?: TgUser[];
 	text?: string;
 	photo?: TgPhoto[];
 	document?: { file_id: string; mime_type?: string; file_size?: number };
@@ -80,16 +83,41 @@ export function pressedLabel(
 	return undefined;
 }
 
-const COMMANDS = new Set(["start", "sheet", "report", "sync", "delete", "weekly"]);
+const COMMANDS = new Set([
+	"start",
+	"sheet",
+	"report",
+	"sync",
+	"delete",
+	"weekly",
+	"invite",
+	"name",
+]);
+
+const isGroup = (chat: TgMessage["chat"]) => chat.type === "group" || chat.type === "supergroup";
+
+/** 보낸 사람 정보 (core에 넘기는 공통 칸) */
+function sender(chat: TgMessage["chat"], from: TgUser) {
+	return {
+		chatKey: `telegram:${chat.id}`,
+		userKey: `telegram:${from.id}`,
+		...(from.first_name ? { userName: from.first_name } : {}),
+		...(isGroup(chat) ? { group: true } : {}),
+	};
+}
 
 /** 메시지 → 줄에 넣을 입력. 처리할 수 없는 메시지면 이유(안내 문구)를 돌려줌 */
 export function toQueued(message: TgMessage): QueuedMessage | { notice: string } | null {
 	if (!message.from) return null;
-	const base = { chatKey: `telegram:${message.chat.id}`, userKey: `telegram:${message.from.id}` };
+	const base = sender(message.chat, message.from);
 	if (message.text != null) {
-		const cmd = /^\/([a-z]+)(?:@\w+)?(?:\s|$)/i.exec(message.text.trim());
-		if (cmd)
-			return COMMANDS.has(cmd[1].toLowerCase()) ? { ...base, command: cmd[1].toLowerCase() } : null;
+		const cmd = /^\/([a-z]+)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(message.text.trim());
+		if (cmd) {
+			const command = cmd[1].toLowerCase();
+			if (!COMMANDS.has(command)) return null;
+			const args = cmd[2]?.trim();
+			return { ...base, command, ...(args ? { args } : {}) };
+		}
 		return { ...base, text: message.text };
 	}
 	if (message.photo?.length) return { ...base, imageRef: pickPhoto(message.photo)!.file_id };
@@ -149,6 +177,11 @@ export class TelegramApi {
 		await this.call("answerCallbackQuery", { callback_query_id: id });
 	}
 
+	/** 봇 정보 (초대 링크 t.me/<아이디> 만들 때) */
+	async getMe(): Promise<{ id: number; username?: string }> {
+		return this.call("getMe", {});
+	}
+
 	async sendChatAction(chatId: number): Promise<void> {
 		await this.call("sendChatAction", { chat_id: chatId, action: "typing" });
 	}
@@ -199,10 +232,22 @@ export class TelegramChannel implements Channel {
 }
 
 // ── webhook ──────────────────────────────────────────────────────
+/** 봇이 단톡방에 초대됐을 때 (G2-2) */
+export const GROUP_HELLO =
+	"안녕하세요, 같이장부예요 👋\n" +
+	"이 방의 모든 메시지를 읽고 결제 문자·영수증을 찾아요. 가계부를 같이 쓰는 사람끼리만 있는 '가계부 전용 방'에서 써 주세요.\n" +
+	"/start 로 가계부를 연결할 수 있어요.";
+
+/** 봇 토큰(`123456:ABC…`)의 앞부분 = 봇의 사용자 ID */
+export function botIdOf(token: string): number | undefined {
+	const id = Number(token.split(":")[0]);
+	return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
 export interface WebhookDeps {
 	secret: string | undefined;
-	allowedUsers: Record<string, string>;
 	api: TelegramApi;
+	/** 이 봇의 사용자 ID (봇 토큰의 앞부분). 봇이 단톡방에 초대됐는지 알아보는 데 씀 */
+	botId?: number;
 	enqueue: (item: QueuedMessage) => Promise<void>;
 	log?: (message: string) => void;
 }
@@ -217,12 +262,8 @@ export async function handleWebhook(request: Request, deps: WebhookDeps): Promis
 	if (update.callback_query) {
 		const q = update.callback_query;
 		await deps.api.answerCallbackQuery(q.id).catch(() => undefined); // 버튼 로딩 표시 끄기
-		const userKey = `telegram:${q.from.id}`;
-		const name = deps.allowedUsers[userKey];
-		if (!name || !q.message || !q.data) {
-			if (!name) deps.log?.(`허용되지 않은 사용자의 버튼 누름을 무시함: ${userKey}`);
-			return new Response("ok");
-		}
+		if (!q.message || !q.data) return new Response("ok");
+		const name = q.from.first_name ?? "누군가";
 		// 누른 카드에서 버튼을 없애고 누가 무엇을 눌렀는지 남김 (같은 버튼 다시 누르기 방지)
 		const label = pressedLabel(q.message.reply_markup, q.data);
 		if (q.message.text) {
@@ -234,20 +275,17 @@ export async function handleWebhook(request: Request, deps: WebhookDeps): Promis
 				)
 				.catch(() => undefined);
 		}
-		await deps.enqueue({ chatKey: `telegram:${q.message.chat.id}`, userKey, action: q.data });
+		await deps.enqueue({ ...sender(q.message.chat, q.from), action: q.data });
 		return new Response("ok");
 	}
 
 	if (update.message) {
-		const queued = toQueued(update.message);
-		if (!queued) return new Response("ok");
-		const userKey = `telegram:${update.message.from?.id}`;
-		if (!deps.allowedUsers[userKey]) {
-			deps.log?.(
-				`허용되지 않은 사용자의 메시지를 무시함: ${userKey} (등록하려면 ALLOWED_USERS에 추가)`,
-			);
+		if (deps.botId && update.message.new_chat_members?.some((u) => u.id === deps.botId)) {
+			await deps.api.sendMessage(update.message.chat.id, GROUP_HELLO).catch(() => undefined);
 			return new Response("ok");
 		}
+		const queued = toQueued(update.message);
+		if (!queued) return new Response("ok");
 		if ("notice" in queued) {
 			await deps.api.sendMessage(update.message.chat.id, queued.notice).catch(() => undefined);
 			return new Response("ok");

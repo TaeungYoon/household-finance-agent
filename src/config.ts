@@ -5,29 +5,41 @@
 
 export class ConfigError extends Error {}
 
-/** `telegram:111=철수,telegram:222=영희` → { "telegram:111": "철수", ... } */
-export function parseAllowedUsers(raw: string | undefined): Record<string, string> {
+/**
+ * 사용자 명단: `telegram:111=철수,telegram:222` → { "telegram:111": "철수", "telegram:222": "" }
+ * - `ALLOWED_USERS`(G2-2): 새 가계부를 만들 수 있는 사람(베타 명단). 비어 있으면 누구나.
+ *   이름이 있으면 그 사람이 새 가계부를 만들 때 결제자 이름으로 씀 (없으면 텔레그램 이름)
+ * - `ADMIN_USERS`: 운영자(/report). 이름은 쓰지 않음
+ */
+export function parseUserList(raw: string | undefined, label: string): Record<string, string> {
 	const users: Record<string, string> = {};
 	const problems: string[] = [];
 	for (const chunk of (raw ?? "")
 		.split(",")
 		.map((s) => s.trim())
 		.filter(Boolean)) {
-		const m = /^([a-z]+):([^\s=:]+)=(.+)$/.exec(chunk);
+		const m = /^([a-z]+):([^\s=:]+)(?:=(.+))?$/.exec(chunk);
 		if (!m) {
-			problems.push(`'${chunk}'의 형식이 달라요. '채널:ID=이름' 형식이어야 해요`);
+			problems.push(`'${chunk}'의 형식이 달라요. '채널:ID' 또는 '채널:ID=이름' 형식이어야 해요`);
 			continue;
 		}
 		const key = `${m[1]}:${m[2]}`;
-		const name = m[3].trim();
+		const name = (m[3] ?? "").trim();
 		if (key in users) problems.push(`같은 사용자(${key})가 두 번 있어요`);
-		if (Object.values(users).includes(name))
+		if (name && Object.values(users).includes(name))
 			problems.push(`같은 이름('${name}')이 두 번 있어요. 결제자별 합계가 섞여요`);
 		users[key] = name;
 	}
-	if (!Object.keys(users).length)
-		problems.push("ALLOWED_USERS가 비어 있어요. 예: telegram:111=철수,telegram:222=영희");
 	if (problems.length)
-		throw new ConfigError(`ALLOWED_USERS 설정에 문제가 있어요: ${problems.join(" / ")}`);
+		throw new ConfigError(`${label} 설정에 문제가 있어요: ${problems.join(" / ")}`);
 	return users;
+}
+
+/** 베타 명단 (ALLOWED_USERS). 비어 있으면 누구나 새 가계부를 만들 수 있음 */
+export const parseAllowedUsers = (raw: string | undefined) => parseUserList(raw, "ALLOWED_USERS");
+
+/** 운영자 (ADMIN_USERS). 없으면 베타 명단의 사람들 */
+export function parseAdmins(raw: string | undefined, allowed: Record<string, string>): string[] {
+	const admins = Object.keys(parseUserList(raw, "ADMIN_USERS"));
+	return admins.length ? admins : Object.keys(allowed);
 }

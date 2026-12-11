@@ -226,6 +226,57 @@ export function shareSteps(serviceEmail: string, newSheet: boolean): string {
 export const SHEET_TAKEN =
 	"이 시트는 이미 다른 가계부에서 쓰고 있어요. 다른 시트 주소를 보내 주세요. (그 가계부를 같이 쓰려면 가계부를 만든 분께 초대를 받아 주세요)";
 
+// ── 가구·멤버 (G2-2) ──────────────────────────────────────────────
+/** 베타 명단에 없는 사람이 새 가계부를 만들려 할 때 */
+export const BETA_CLOSED =
+	"지금은 초대받은 분만 같이장부를 쓸 수 있어요 🙏\n가계부를 쓰고 있는 분께 초대 링크(/invite)를 받아 주세요.";
+
+/** 가계부를 만든 사람만 할 수 있는 일 */
+export const CHOOSE_HOUSEHOLD = "이 채팅방에서 어떤 가계부를 쓸까요?";
+
+export const OWNER_ONLY = "가계부를 만든 분만 할 수 있어요.";
+
+export function useHouseholdLabel(ownerName: string): string {
+	return `🏠 ${ownerName}님의 가계부를 여기서 쓰기`;
+}
+
+export function joinQuestion(name: string, ownerName: string): string {
+	return `${name}님이 이 가계부를 같이 쓰고 싶어 해요.\n${ownerName}님, 멤버로 추가할까요? (멤버가 되면 결제자 이름으로 '${name}'을 써요)`;
+}
+
+export function joinedText(name: string): string {
+	return `${name}님이 가계부 멤버가 됐어요 🎉 이제 결제 문자나 영수증 사진을 보내 주세요.`;
+}
+
+export function joinRejectedText(name: string): string {
+	return `${name}님은 추가하지 않았어요.`;
+}
+
+export const INVITE_INVALID =
+	"초대 링크가 만료됐거나 이미 쓰인 링크예요. 가계부를 쓰는 분께 새 링크(/invite)를 받아 주세요.";
+
+export const ALREADY_MEMBER = "이미 이 가계부의 멤버예요.";
+
+export function inviteText(link: string, days: number): string {
+	return `아래 링크를 같이 쓸 분께 보내 주세요. 링크를 누르면 이 가계부의 멤버가 돼요.\n${link}\n(한 번만 쓸 수 있고 ${days}일 동안 유효해요. 단톡방이라면 그냥 방에 초대해도 돼요)`;
+}
+
+export function attachedText(ownerName: string): string {
+	return `✅ 이 채팅방에서 ${ownerName}님의 가계부를 같이 써요. 결제 문자나 영수증 사진을 보내 주세요.`;
+}
+
+export function nameText(name: string): string {
+	return `지금 이름은 '${name}'이에요. 바꾸려면 /name 새이름 처럼 보내 주세요. (예: /name 영희)`;
+}
+
+export function renamedText(name: string): string {
+	return `이제 '${name}'(으)로 기록할게요. 이미 기록된 줄의 이름은 그대로예요.`;
+}
+
+export const NAME_INVALID = "이름은 1~12자로, 쉼표(,) 없이 적어 주세요. 예: /name 영희";
+
+export const ADMIN_ONLY = "운영자만 볼 수 있어요.";
+
 export const ASK_SHEET_URL =
 	"시트 주소를 글로 붙여 넣어 주세요. (https://docs.google.com/spreadsheets/d/…)";
 

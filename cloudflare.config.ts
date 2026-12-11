@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
 				TIMEZONE: bindings.text("Asia/Seoul"),
 				// 허용 사용자와 결제자 이름 (예: telegram:111=철수,telegram:222=영희).
 				// 개인 식별 정보라 코드에 넣지 않고 비밀값으로: PC는 .dev.vars, 배포본은 C5에서 넣습니다
+				// G2-2부터: 새 가계부를 만들 수 있는 사람(베타 명단). 비우면 누구나. 운영자(/report)도 이 명단
 				ALLOWED_USERS: bindings.secret(),
 				// Workers AI (C2): llama-4-scout로 결정
 				AI: bindings.ai({ dev: { remote: true } }), // PC 개발 중에도 실제 Workers AI 사용

@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { QueuedMessage } from "../src/chat/processor.ts";
 import {
+	botIdOf,
+	GROUP_HELLO,
 	handleWebhook,
 	keyboard,
 	pickPhoto,
@@ -13,7 +15,6 @@ import {
 } from "../src/telegram.ts";
 
 const SECRET = "s3cret-token";
-const USERS = { "telegram:111": "철수" };
 
 /** 가짜 Bot API: 호출을 기록하고 정해진 결과를 돌려줌 */
 function fakeBot(results: Record<string, unknown> = {}) {
@@ -93,6 +94,32 @@ describe("변환", () => {
 		expect(toQueued({ ...base, text: "/delete" })).toMatchObject({ command: "delete" }); // F1
 		expect(toQueued({ ...base, text: "/weekly" })).toMatchObject({ command: "weekly" }); // F2
 		expect(toQueued({ ...base, text: "/unknown" })).toBeNull();
+		// G2-2: 명령 뒤 글자, 초대 링크, 이름·단톡방
+		expect(toQueued({ ...base, text: "/name  영희 " })).toMatchObject({
+			command: "name",
+			args: "영희",
+		});
+		expect(toQueued({ ...base, text: "/start join_abc123" })).toMatchObject({
+			command: "start",
+			args: "join_abc123",
+		});
+		expect(toQueued({ ...base, text: "/invite@my_gachi_bot" })).toMatchObject({
+			command: "invite",
+		});
+		expect(
+			toQueued({
+				...base,
+				chat: { id: -5, type: "supergroup" },
+				from: { id: 7, first_name: "영희" },
+				text: "hi",
+			}),
+		).toEqual({
+			chatKey: "telegram:-5",
+			userKey: "telegram:7",
+			userName: "영희",
+			group: true,
+			text: "hi",
+		});
 		expect(toQueued({ ...base, text: "11/30 맥도날드" })).toMatchObject({ text: "11/30 맥도날드" });
 		expect(toQueued({ ...base, photo: [{ file_id: "p", width: 800, height: 600 }] })).toMatchObject(
 			{ imageRef: "p" },
@@ -121,8 +148,8 @@ describe("webhook", () => {
 		const logs: string[] = [];
 		const deps = {
 			secret: SECRET,
-			allowedUsers: USERS,
 			api: bot.api,
+			botId: 4242,
 			enqueue: async (q: QueuedMessage) => void queued.push(q),
 			log: (m: string) => logs.push(m),
 		};
@@ -137,7 +164,7 @@ describe("webhook", () => {
 		).toBe(403);
 		expect(queued).toEqual([]);
 	});
-	it("허용된 사용자의 메시지는 줄에 넣고 바로 200", async () => {
+	it("메시지는 줄에 넣고 바로 200 (누가 쓸 수 있는지는 채팅방에서 정함)", async () => {
 		const { deps, queued } = setup();
 		const res = await handleWebhook(webhook(msg({ text: "삼성1234승인 10,000원" })), deps);
 		expect(res.status).toBe(200);
@@ -145,12 +172,20 @@ describe("webhook", () => {
 			{ chatKey: "telegram:-100", userKey: "telegram:111", text: "삼성1234승인 10,000원" },
 		]);
 	});
-	it("허용되지 않은 사용자는 무시하고 ID만 기록", async () => {
-		const { deps, queued, calls, logs } = setup();
-		await handleWebhook(webhook(msg({ text: "hi" }, 999)), deps);
+	it("봇이 단톡방에 초대되면 '가계부 전용 방' 안내만", async () => {
+		const { deps, queued, calls } = setup();
+		await handleWebhook(webhook(msg({ new_chat_members: [{ id: 4242 }] })), deps);
 		expect(queued).toEqual([]);
-		expect(calls).toEqual([]);
-		expect(logs[0]).toContain("telegram:999");
+		expect(calls).toEqual([
+			{
+				method: "sendMessage",
+				body: expect.objectContaining({ chat_id: -100, text: GROUP_HELLO }),
+			},
+		]);
+	});
+	it("봇 ID: 토큰 앞부분", () => {
+		expect(botIdOf("123456:ABC-def")).toBe(123456);
+		expect(botIdOf("잘못됨")).toBeUndefined();
 	});
 	it("큰 사진 파일은 안내만", async () => {
 		const { deps, queued, calls } = setup();
@@ -167,7 +202,7 @@ describe("webhook", () => {
 			update_id: 2,
 			callback_query: {
 				id: "cb1",
-				from: { id: 111 },
+				from: { id: 111, first_name: "철수" },
 				data: "confirm:d1",
 				message: {
 					message_id: 77,
@@ -185,20 +220,20 @@ describe("webhook", () => {
 			reply_markup: { inline_keyboard: [] },
 		});
 		expect(queued).toEqual([
-			{ chatKey: "telegram:-100", userKey: "telegram:111", action: "confirm:d1" },
+			{
+				chatKey: "telegram:-100",
+				userKey: "telegram:111",
+				userName: "철수",
+				action: "confirm:d1",
+			},
 		]);
 	});
-	it("허용되지 않은 사람의 버튼은 로딩만 끄고 무시", async () => {
+	it("카드 정보가 없는 버튼은 로딩만 끄고 무시", async () => {
 		const { deps, queued, calls } = setup();
 		await handleWebhook(
 			webhook({
 				update_id: 3,
-				callback_query: {
-					id: "cb",
-					from: { id: 999 },
-					data: "confirm:d1",
-					message: { message_id: 1, chat: { id: -100 } },
-				},
+				callback_query: { id: "cb", from: { id: 999 }, data: "confirm:d1" },
 			}),
 			deps,
 		);

@@ -62,9 +62,13 @@ const BLURRY = {
 };
 
 describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
-	it("허용되지 않은 사용자는 무시", async () => {
+	it("베타 명단에 없는 사람: 안내는 한 번만 (/start에는 다시), AI는 부르지 않음 (G2-2)", async () => {
 		const h = await Harness.create();
+		expect((await h.say("안녕", STRANGER)).text).toContain("초대받은 분만");
 		expect(await h.send({ text: "안녕" }, STRANGER)).toEqual([]);
+		expect((await h.say({ command: "start" }, STRANGER)).text).toContain("초대받은 분만");
+		expect(await h.send({ action: "onboard:new" }, STRANGER)).toEqual([]);
+		expect(h.usage.events).toEqual([]);
 	});
 	it("시트가 없으면 첫 메시지에 온보딩", async () => {
 		const h = await Harness.create();

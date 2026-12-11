@@ -13,10 +13,16 @@ export interface Choice {
 export interface IncomingMessage {
 	chatKey: string; // "채널:채팅방ID" 예: telegram:-100123
 	userKey: string; // "채널:사용자ID" 예: telegram:111 (ALLOWED_USERS와 같은 형식)
+	/** 창구에 보이는 이름 (텔레그램 이름). 새 멤버의 기본 이름 (G2-2) */
+	userName?: string;
+	/** 여러 사람이 있는 채팅방(단톡방)인지 (G2-2) */
+	group?: boolean;
 	text?: string;
 	image?: LLMImage;
 	action?: string; // 선택지를 눌렀을 때
-	command?: string; // "start", "sheet", "report", "sync", "delete", "weekly" (텔레그램 /start → "start")
+	command?: string; // "start", "sheet", "report", "sync", "delete", "weekly", "invite", "name" (텔레그램 /start → "start")
+	/** 명령 뒤의 글자 (예: /name 영희 → "영희", 초대 링크의 /start join_코드 → "join_코드") */
+	args?: string;
 }
 
 export interface Reply {

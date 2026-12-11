@@ -1,5 +1,5 @@
 /** 설정으로 Agent를 조립합니다. 모든 채팅방(Durable Object)이 같은 방법으로 만듭니다. */
-import { parseAllowedUsers } from "./config.ts";
+import { parseAdmins, parseAllowedUsers } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { Extractor } from "./core/extractor.ts";
 import { GoogleSheetsApi, parseServiceAccount } from "./core/google.ts";
@@ -7,12 +7,34 @@ import { createLlms } from "./core/llm/factory.ts";
 import { D1HouseholdStore } from "./chat/households.ts";
 import { D1UsageLog } from "./core/usage.ts";
 import type { Env } from "./env.ts";
+import { TelegramApi } from "./telegram.ts";
+
+/** 봇 아이디 (초대 링크용). 텔레그램에 한 번 물어보고 기억함 */
+let botUsername: Promise<string | undefined> | null = null;
+
+function telegramInviteLink(token: string | undefined) {
+	if (!token) return undefined;
+	return async (code: string) => {
+		botUsername ??= new TelegramApi(token)
+			.getMe()
+			.then((me) => me.username)
+			.catch(() => {
+				botUsername = null; // 다음에 다시 시도
+				return undefined;
+			});
+		const name = await botUsername;
+		return name ? `https://t.me/${name}?start=join_${code}` : `/start join_${code}`;
+	};
+}
 
 export async function buildAgent(env: Env): Promise<Agent> {
 	const account = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT);
 	const [llm, textLlm] = await createLlms(env);
+	const allowedUsers = parseAllowedUsers(env.ALLOWED_USERS);
 	return new Agent({
-		allowedUsers: parseAllowedUsers(env.ALLOWED_USERS),
+		allowedUsers,
+		admins: parseAdmins(env.ADMIN_USERS, allowedUsers),
+		inviteLink: telegramInviteLink(env.TELEGRAM_BOT_TOKEN),
 		households: new D1HouseholdStore(env.USAGE_DB),
 		timezone: env.TIMEZONE,
 		serviceEmail: account.client_email,

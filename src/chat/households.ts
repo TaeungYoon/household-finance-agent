@@ -3,6 +3,7 @@
  * - households: 가구 하나 = 한 줄 (owner, 연결된 시트). 시트 ID는 겹칠 수 없음 (시트 하나 = 가구 하나)
  * - household_members: 가구의 멤버와 이름
  * - household_chats: 채팅방 → 가구
+ * - household_invites: 초대 코드 (한 번만, 기한 있음, G2-2)
  * 표는 처음 쓸 때 만듭니다. 결제 내용은 저장하지 않습니다.
  */
 import type { ChatLink } from "../core/chatData.ts";
@@ -29,6 +30,14 @@ const SCHEMA = [
 		chat_key TEXT PRIMARY KEY,
 		household_id TEXT NOT NULL,
 		attached_at TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS household_invites (
+		code TEXT PRIMARY KEY,
+		household_id TEXT NOT NULL,
+		created_by TEXT NOT NULL,
+		expires_at TEXT NOT NULL,
+		used_by TEXT,
+		used_at TEXT
 	)`,
 ];
 
@@ -80,6 +89,51 @@ export class D1HouseholdStore implements HouseholdStore {
 			members: Object.fromEntries(members.results.map((m) => [m.user_key, m.name])),
 			link,
 		};
+	}
+
+	async get(householdId: string) {
+		await this.init();
+		return this.load(
+			await this.db
+				.prepare("SELECT * FROM households WHERE id = ?")
+				.bind(householdId)
+				.first<HouseholdRow>(),
+		);
+	}
+
+	async householdsOf(userKey: string) {
+		await this.init();
+		const rows = await this.db
+			.prepare(
+				"SELECT h.* FROM households h JOIN household_members m ON m.household_id = h.id WHERE m.user_key = ? ORDER BY h.created_at",
+			)
+			.bind(userKey)
+			.all<HouseholdRow>();
+		const found: Household[] = [];
+		for (const row of rows.results) found.push((await this.load(row))!);
+		return found;
+	}
+
+	async createInvite(householdId: string, by: string, code: string, expiresAt: string) {
+		await this.init();
+		await this.db
+			.prepare(
+				"INSERT INTO household_invites (code, household_id, created_by, expires_at) VALUES (?, ?, ?, ?)",
+			)
+			.bind(code, householdId, by, expiresAt)
+			.run();
+	}
+
+	async useInvite(code: string, by: string, now: string) {
+		await this.init();
+		// 한 문장으로 확인과 표시를 같이 함 (두 사람이 동시에 써도 한 명만 성공)
+		const row = await this.db
+			.prepare(
+				"UPDATE household_invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL AND expires_at > ? RETURNING household_id",
+			)
+			.bind(by, now, code, now)
+			.first<{ household_id: string }>();
+		return row?.household_id ?? null;
 	}
 
 	async byChat(chatKey: string) {
