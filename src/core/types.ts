@@ -16,7 +16,7 @@ export interface IncomingMessage {
 	text?: string;
 	image?: LLMImage;
 	action?: string; // 선택지를 눌렀을 때
-	command?: string; // "start", "sheet", "report", "sync" (텔레그램 /start → "start")
+	command?: string; // "start", "sheet", "report", "sync", "delete" (텔레그램 /start → "start")
 }
 
 export interface Reply {

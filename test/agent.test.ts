@@ -503,3 +503,87 @@ describe("수입 기록 (E2)", () => {
 		expect(card.text).toContain("○○전자급여");
 	});
 });
+
+describe("기록 삭제 (F1)", () => {
+	const incomeRows = (h: Harness) => h.api.tab(INCOME_TAB).grid.slice(1);
+
+	it("기록 직후 [↩️ 방금 기록 취소] → 확인 → 지움, 같은 버튼은 다시 못 씀", async () => {
+		const h = await linked();
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect(done.choices!.map((c) => c.label)).toEqual(["↩️ 방금 기록 취소"]);
+		const ask = await h.press(done, "↩️");
+		expect(ask.text).toContain("이 지출 기록을 지울까요?");
+		expect(ask.text).toContain("🏪 맥도날드  🏷 외식  💰 10,000원");
+		expect(h.ledgerRows()).toHaveLength(1); // 확인 전에는 안 지움
+		expect((await h.press(ask, "🗑")).text).toBe(
+			"지웠어요 🗑 (11/30 맥도날드 10,000원)\n오늘 총지출: 0원 (철수 0 / 영희 0)",
+		);
+		expect(h.ledgerRows()).toEqual([]);
+		expect((await h.press(ask, "🗑")).text).toContain("만료된 요청");
+	});
+	it("그대로 두기 → 안 지움", async () => {
+		const h = await linked();
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect((await h.press(await h.press(done, "↩️"), "그대로")).text).toBe("지우지 않았어요.");
+		expect(h.ledgerRows()).toHaveLength(1);
+	});
+	it("/delete: 최근 기록 순서, 수입은 💰, 잇달아 지워도 맞는 줄", async () => {
+		const h = await linked();
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		h.at = new Date(NOW.getTime() + 60_000);
+		await h.press(await h.say(sample("kakao_shinhan_kidsmall.txt")), "✅");
+		h.at = new Date(NOW.getTime() + 120_000);
+		await h.press(await h.say(sample("deposit_kb_salary.txt")), "✅");
+		const list = await h.say({ command: "delete" });
+		expect(list.text).toContain("어떤 기록을 지울까요?");
+		const labels = list.choices!.map((c) => c.label);
+		expect(labels[0]).toBe("💰 11/25 ○○전자급여 3,800,000원");
+		expect(labels[1]).toContain("아이옷몰");
+		expect(labels[2]).toBe("11/30 맥도날드 10,000원");
+		expect(labels.at(-1)).toBe("❌ 그만두기");
+		// 맥도날드(2번째 줄)를 먼저 지우면 아이옷몰 줄 번호가 밀림 → 그래도 아이옷몰을 지움
+		await h.press(await h.press(list, "11/30 맥도날드"), "🗑");
+		await h.press(await h.press(list, labels[1]), "🗑");
+		expect(h.ledgerRows()).toEqual([]);
+		const income = await h.press(await h.press(list, "💰"), "🗑");
+		expect(income.text).toBe(
+			"지웠어요 🗑 (💰 11/25 ○○전자급여 3,800,000원)\n11월 수입: 0원 (철수 0 / 영희 0)",
+		);
+		expect(incomeRows(h)).toEqual([]);
+	});
+	it("/delete: 10건까지만, 기록이 없으면 안내, 그만두기", async () => {
+		const h = await linked();
+		expect((await h.say({ command: "delete" })).text).toBe("지울 기록이 없어요.");
+		for (let i = 0; i < 12; i++) {
+			h.api
+				.tab(LEDGER_TAB)
+				.grid.push([
+					"2025-11-30",
+					"철수",
+					"현금",
+					`가게${i}`,
+					"외식",
+					"1000",
+					"",
+					`2025-11-30 10:${String(i).padStart(2, "0")}`,
+					"철수",
+				]);
+		}
+		const list = await h.say({ command: "delete" });
+		expect(list.choices).toHaveLength(11);
+		expect(list.choices![0].label).toContain("가게11");
+		expect((await h.press(list, "❌ 그만두기")).text).toBe("지우지 않았어요.");
+	});
+	it("그사이 시트에서 그 줄을 고쳤으면 지우지 않음", async () => {
+		const h = await linked();
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		const ask = await h.press(done, "↩️");
+		h.api.tab(LEDGER_TAB).grid[1][4] = "생활용품";
+		expect((await h.press(ask, "🗑")).text).toContain("시트 내용이 바뀌어서 지우지 않았어요");
+		expect(h.ledgerRows()).toHaveLength(1);
+	});
+	it("시트가 연결되지 않았으면 /delete는 온보딩", async () => {
+		const h = await Harness.create();
+		expect((await h.say({ command: "delete" })).text).toContain("구글 시트 가계부가 있나요");
+	});
+});

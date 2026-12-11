@@ -127,6 +127,35 @@ export function monthIncomeText(total: DailyTotal, payers: string[], today: stri
 	return `${label} 수입: ${won(total.total)} (${detail})`;
 }
 
+// ── 기록 삭제 (F1) ─────────────────────────────────────────────────
+type RecordKind = "expense" | "income";
+
+/** 삭제 버튼 이름: "12/10 맥도날드 10,000원", 수입은 앞에 💰 */
+export function removalLabel(kind: RecordKind, r: LedgerRecord, today: string): string {
+	const what = (r.merchantItems || r.category || UNKNOWN_MARK).slice(0, 18);
+	return `${kind === "income" ? "💰 " : ""}${shortDay(r.date, today)} ${what} ${won(r.amount)}`;
+}
+
+/** 지우기 전 확인 */
+export function removalQuestion(kind: RecordKind, r: LedgerRecord, today: string): string {
+	const income = kind === "income";
+	return [
+		`이 ${income ? "수입" : "지출"} 기록을 지울까요?`,
+		`📅 ${shortDay(r.date, today)}  👤 ${r.payer}  ${income ? "🏦" : "💳"} ${r.paymentMethod}`,
+		`${income ? "💼" : "🏪"} ${r.merchantItems || UNKNOWN_MARK}  🏷 ${r.category}  💰 ${won(r.amount)}`,
+		`(${r.enteredBy} 입력, ${r.enteredAt})`,
+	].join("\n");
+}
+
+export function removedText(kind: RecordKind, r: LedgerRecord, today: string): string {
+	return `지웠어요 🗑 (${removalLabel(kind, r, today)})`;
+}
+
+export const REMOVE_LIST = "어떤 기록을 지울까요? (최근에 기록한 10건)";
+export const NOTHING_TO_REMOVE = "지울 기록이 없어요.";
+export const REMOVE_KEPT = "지우지 않았어요.";
+export const UNDO_LABEL = "↩️ 방금 기록 취소";
+
 // ── 온보딩 (FR-01~03) ──────────────────────────────────────────────
 export const WELCOME = "안녕하세요, 같이장부예요 👋\n지금 쓰고 있는 구글 시트 가계부가 있나요?";
 
