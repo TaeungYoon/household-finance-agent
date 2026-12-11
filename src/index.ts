@@ -43,7 +43,8 @@ export default {
 			if (env.DEV_ROUTES !== "on") return new Response("Not found", { status: 404 });
 			return handleDev(request, env);
 		}
-		return new Response("같이장부가 동작하고 있어요.", {
+		const stage = env.STAGE === "staging" ? " (시험용)" : "";
+		return new Response(`같이장부가 동작하고 있어요.${stage}`, {
 			headers: { "content-type": "text/plain; charset=utf-8" },
 		});
 	},

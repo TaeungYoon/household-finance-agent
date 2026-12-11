@@ -66,7 +66,7 @@ PC 없이 24시간 동작하도록 TypeScript Workers로 옮기고, 끝나면 Py
 | 단계 | 내용 | 상태 | 메모 |
 |---|---|---|---|
 | G0 | 사전 조사 | ✅ 완료 (12/11) | 아래 "G0 조사 결과" |
-| G1 | 시험용 환경 분리, 저장 형식 이전 | ⬜ | 시험용 봇·`gachi-staging` Worker·D1·DO, `npm run deploy:staging`. `ChatData.version` + `migrateChat()` |
+| G1 | 시험용 환경 분리, 저장 형식 이전 | 🔄 코드 완료 (PR 올림) | 시험용 봇·`gachi-staging` Worker·D1·DO, `npm run deploy:staging`. `ChatData.version` + `migrateChat()` |
 | G2 | 가구·멤버 구조 | ⬜ | `Household` DO(시트 연결·멤버·owner·초대 코드). `ALLOWED_USERS` 대신 승인·초대 링크(`t.me/<봇>?start=<코드>`), `ADMIN_USERS`(운영자 명령). 기존 채팅방은 가구로 자동으로 옮기고 이름을 유지함. 단톡방에서는 "가계부 전용 방" 안내 |
 | G3 | 비용 보호 | ⬜ | 연결 전이거나 멤버가 아니면 AI를 부르지 않음, 가구별 하루 한도, 비상 스위치 `SERVICE_PAUSED`, Sheets API 호출 줄이기, 주간 보고서를 Queue로 나눠 보내기 |
 | G4 | 시트 연결 쉽게 | ⬜ | [새로 만들기] 템플릿 사본 링크(`…/copy`), [쓰던 가계부 사용], 서비스 계정 이메일 복사, 그림 안내, 시트 하나 = 가구 하나(D1에 기록) |

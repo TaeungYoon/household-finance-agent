@@ -7,6 +7,7 @@
 		"dev": "cf dev",
 		"build": "cf build",
 		"deploy": "cf deploy",
+		"deploy:staging": "cf deploy --mode staging",
 		"check": "cf workers types && vp check",
 		"format": "vp fmt",
 		"test": "vp test",
