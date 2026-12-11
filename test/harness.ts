@@ -43,17 +43,24 @@ export class Harness {
 	/** 지금 시각 (테스트에서 바꿔 시간이 흐른 것처럼) */
 	at: Date = NOW;
 	agent!: Agent;
+	llm!: LLMClient;
 	private id = 0;
 
 	static async create(llm?: LLMClient): Promise<Harness> {
 		const h = new Harness();
-		h.agent = h.makeAgent(llm ?? new FakeLLM(await loadSampleExpectations()));
+		h.llm = llm ?? new FakeLLM(await loadSampleExpectations());
+		h.agent = h.makeAgent(h.llm);
 		return h;
 	}
 
-	makeAgent(llm: LLMClient): Agent {
+	/** allowedUsers: 베타 명단 (비우면 누구나 새 가계부) */
+	makeAgent(
+		llm: LLMClient,
+		allowedUsers: Record<string, string> = { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
+	): Agent {
 		return new Agent({
-			allowedUsers: { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
+			allowedUsers,
+			admins: [CHEOLSU],
 			timezone: "Asia/Seoul",
 			serviceEmail: "bot@example.iam.gserviceaccount.com",
 			extractor: new Extractor(llm),
@@ -67,16 +74,25 @@ export class Harness {
 	}
 
 	async send(
-		msg: { text?: string; image?: LLMImage; action?: string; command?: string },
+		msg: {
+			text?: string;
+			image?: LLMImage;
+			action?: string;
+			command?: string;
+			args?: string;
+			userName?: string;
+		},
 		user = CHEOLSU,
 	): Promise<Reply[]> {
 		// 실제처럼 매번 저장했다가 다시 불러옴 (Durable Object 저장을 흉내)
 		this.data = JSON.parse(JSON.stringify(this.data));
-		return this.agent.handle({ chatKey: CHAT, userKey: user, ...msg }, this.data);
+		return this.agent.handle({ chatKey: CHAT, userKey: user, group: true, ...msg }, this.data);
 	}
 
 	async say(
-		msg: string | { text?: string; image?: LLMImage; command?: string },
+		msg:
+			| string
+			| { text?: string; image?: LLMImage; command?: string; args?: string; userName?: string },
 		user = CHEOLSU,
 	): Promise<Reply> {
 		const replies = await this.send(typeof msg === "string" ? { text: msg } : msg, user);
@@ -98,6 +114,10 @@ export class Harness {
 		await this.press(await this.say({ command: "start" }), "✨");
 		const done = await this.say(SHEET_URL);
 		if (!done.text.includes("준비 완료")) throw new Error(done.text);
+		// 부부 가구: 영희가 단톡방에서 말하고 철수가 [멤버로 추가]를 누른 상태 (G2-2)
+		const ask = await this.say({ text: "안녕", userName: "영희" }, YEONGHUI);
+		const added = await this.press(ask, "✅ 멤버로 추가");
+		if (!added.text.includes("멤버가 됐어요")) throw new Error(added.text);
 	}
 
 	ledgerRows(): string[][] {

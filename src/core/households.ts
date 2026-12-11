@@ -20,6 +20,13 @@ export interface Household {
 }
 
 export interface HouseholdStore {
+	get(householdId: string): Promise<Household | null>;
+	/** 이 사람이 멤버인 가구들 (다른 채팅방에서 같은 가계부를 쓰게 할 때) */
+	householdsOf(userKey: string): Promise<Household[]>;
+	/** 초대 코드 만들기 (한 번만 쓸 수 있음, expiresAt까지) */
+	createInvite(householdId: string, by: string, code: string, expiresAt: string): Promise<void>;
+	/** 초대 코드 쓰기: 아직 안 썼고 기한 안이면 가구 ID (쓴 것으로 표시), 아니면 null */
+	useInvite(code: string, by: string, now: string): Promise<string | null>;
 	/** 이 채팅방이 연결된 가구 */
 	byChat(chatKey: string): Promise<Household | null>;
 	/** 이 시트를 쓰는 가구 */
@@ -49,10 +56,32 @@ export function uniqueName(members: Record<string, string>, userKey: string, nam
 export class MemoryHouseholdStore implements HouseholdStore {
 	households = new Map<string, Household>();
 	chats = new Map<string, string>();
+	invites = new Map<string, { householdId: string; expiresAt: string; usedBy?: string }>();
 	private seq = 0;
 
 	private copy(h: Household | undefined): Household | null {
 		return h ? structuredClone(h) : null;
+	}
+
+	async get(householdId: string) {
+		return this.copy(this.households.get(householdId));
+	}
+
+	async householdsOf(userKey: string) {
+		return [...this.households.values()]
+			.filter((h) => userKey in h.members)
+			.map((h) => structuredClone(h));
+	}
+
+	async createInvite(householdId: string, _by: string, code: string, expiresAt: string) {
+		this.invites.set(code, { householdId, expiresAt });
+	}
+
+	async useInvite(code: string, by: string, now: string) {
+		const invite = this.invites.get(code);
+		if (!invite || invite.usedBy || invite.expiresAt <= now) return null;
+		invite.usedBy = by;
+		return invite.householdId;
 	}
 
 	async byChat(chatKey: string) {

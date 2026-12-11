@@ -44,8 +44,12 @@ export interface ChatData {
 	drafts: Record<string, PendingDraft>;
 	/** 삭제 버튼 ID → 지울 기록 (F1, 예전에 저장된 상태에는 없음) */
 	removals?: Record<string, Removal>;
-	/** 가구 멤버 이름 (G2). `link`와 함께 처리할 때마다 가구에서 새로 복사하는 값 */
-	payers?: string[];
+	/** 가구 멤버 userKey → 이름 (G2). `link`와 함께 처리할 때마다 가구에서 새로 복사하는 값 */
+	members?: Record<string, string>;
+	/** 단톡방에서 멤버가 되려고 기다리는 사람 (G2-2). rejected면 다시 묻지 않음 */
+	joinRequests?: Record<string, { name: string; rejected?: boolean }>;
+	/** 베타 명단에 없는 사람에게 안내를 한 번 보냄 (G2-2) */
+	closedNoticeSent?: boolean;
 }
 
 /** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */
