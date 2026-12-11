@@ -3,6 +3,8 @@ import type { ChatRoom } from "./chat/ChatRoom.ts";
 import type { AiRunner } from "./core/llm/workersAi.ts";
 
 export interface Env {
+	/** "staging"(시험용, G1) 또는 "production" */
+	STAGE?: string;
 	TIMEZONE: string;
 	ALLOWED_USERS?: string;
 	AI: AiRunner;

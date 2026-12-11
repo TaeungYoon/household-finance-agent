@@ -10,7 +10,7 @@
  *
  * 창구(텔레그램)와 저장소(Durable Object storage)는 인터페이스로 받아서 테스트에서 가짜로 바꿔 끼웁니다.
  */
-import { type Agent, type ChatData, emptyChat } from "../core/agent.ts";
+import { type Agent, type ChatData, migrateChat } from "../core/agent.ts";
 import type { LLMImage } from "../core/llm/base.ts";
 import * as fmt from "../core/formatter.ts";
 import type { IncomingMessage, Reply } from "../core/types.ts";
@@ -59,7 +59,7 @@ export class ChatProcessor {
 	) {}
 
 	async loadChat(): Promise<ChatData> {
-		return (await this.storage.get<ChatData>(CHAT)) ?? emptyChat();
+		return migrateChat(await this.storage.get<Partial<ChatData>>(CHAT));
 	}
 
 	/** 입력을 줄에 넣습니다. 바로 보낼 안내(순서 대기·읽는 중)가 있으면 보냅니다. */

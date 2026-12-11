@@ -33,6 +33,8 @@ export interface Removal {
 }
 
 export interface ChatData {
+	/** 저장 형식 버전 (G1). 형식을 바꾸면 CHAT_VERSION을 올리고 migrateChat()에 바꾸는 방법을 추가 */
+	version: number;
 	link: ChatLink | null;
 	awaitingSheetUrl: boolean;
 	awaitingCorrection: string | null; // 자유 수정 내용을 기다리는 초안 ID
@@ -42,7 +44,11 @@ export interface ChatData {
 	removals?: Record<string, Removal>;
 }
 
+/** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */
+export const CHAT_VERSION = 1;
+
 export const emptyChat = (): ChatData => ({
+	version: CHAT_VERSION,
 	link: null,
 	awaitingSheetUrl: false,
 	awaitingCorrection: null,
@@ -50,6 +56,20 @@ export const emptyChat = (): ChatData => ({
 	drafts: {},
 	removals: {},
 });
+
+/**
+ * 저장소에서 읽은 채팅방 상태를 지금 형식으로 바꿉니다 (G1).
+ * 예전 형식(버전 없음)에 없는 칸은 기본값으로 채우고, 이미 있는 값은 그대로 둡니다.
+ * 없으면(처음 쓰는 채팅방) 빈 상태.
+ */
+export function migrateChat(stored: Partial<ChatData> | undefined): ChatData {
+	if (!stored) return emptyChat();
+	const data: ChatData = { ...emptyChat(), ...stored };
+	// 0 → 1: 버전·삭제 버튼 칸 추가 (F1 전에 저장된 상태에는 removals가 없음)
+	data.removals ??= {};
+	data.version = CHAT_VERSION;
+	return data;
+}
 
 /** 삭제 후보를 오래 남겨 두지 않음 (버튼이 쌓이지 않게) */
 const MAX_REMOVALS = 30;

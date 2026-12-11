@@ -17,6 +17,7 @@
 | 6 | 사용자 추가 (아내) | 아내가 텔레그램에 가입하면 |
 | 7 | 실행 기록 보기 | 이상할 때 |
 | 8 | 출력 가계부 변환 규칙 | 출력 형식을 바꿀 때 |
+| 9 | 시험용 환경 (`gachi-staging`) | 처음 한 번 / 운영 배포 전 시험 |
 
 ---
 
@@ -77,8 +78,10 @@ npx cf auth whoami
 
 ## 4. 배포
 ```powershell
-npm run deploy
+npm run deploy           # 운영 (gachi)
+npm run deploy:staging   # 시험용 (gachi-staging, 9번)
 ```
+- 공개 서비스 전환(G1~)부터는 **시험용에 먼저 배포해 확인한 뒤** 운영에 배포합니다.
 - 이미 배포된 Worker를 다시 올릴 때는 비밀값이 그대로 유지됩니다.
 - **처음 배포**(또는 Worker를 새로 만들 때)는 비밀값을 함께 올려야 합니다. 아래 키를 가진 JSON 파일을 만들어 `npx cf deploy --secrets-file <파일>`로 올리고, 파일은 바로 지웁니다.
   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`(임의의 긴 문자열), `ALLOWED_USERS`, `GOOGLE_SERVICE_ACCOUNT`(키 JSON 한 줄), `DEV_ROUTES`(배포본은 `off`)
@@ -172,3 +175,41 @@ npm run deploy
   weekly - 주간 보고서
   report - 사용 보고서
   ```
+
+## 9. 시험용 환경 (G1)
+운영 봇·시트를 건드리지 않고 새 기능을 실제 텔레그램으로 시험하는 두 번째 환경입니다. 코드는 같고, `--mode staging`으로 배포하면 아래가 모두 따로 만들어집니다.
+
+| | 운영 | 시험용 |
+|---|---|---|
+| Worker | `gachi` | `gachi-staging` |
+| 사용 기록 D1 | `gachi-usage` | `gachi-usage-staging` |
+| 채팅방 저장소(DO) | `gachi`의 `ChatRoom` | `gachi-staging`의 `ChatRoom` |
+| 텔레그램 봇 | 운영 봇 | **시험용 봇** (따로 만듦) |
+| 비밀값 | `gachi`에 | `gachi-staging`에 따로 |
+| 구글 시트 | 운영 시트 | **시험용 시트** (따로 만듦) |
+
+첫 화면(배포 주소)에 "같이장부가 동작하고 있어요. (시험용)"이 보이면 시험용입니다. 예약 실행(주간 보고서)도 시험용 Worker에서 따로 돌며, 시험용 채팅방에만 보냅니다.
+
+### 9-1. 처음 한 번
+1. **시험용 봇 만들기**: @BotFather → `/newbot` (예: 표시 이름 `같이장부 시험`, 아이디 `…_test_bot`) → 토큰. `/setprivacy` → Disable (0-2와 같음).
+2. **시험용 시트 만들기**: 빈 구글 시트를 새로 만들고 서비스 계정 이메일에 편집자로 공유합니다(운영 시트는 쓰지 않음).
+3. **처음 배포 (비밀값과 함께)**: 아래 키를 가진 JSON 파일을 git 밖(또는 `secrets/`)에 만들고 배포한 뒤 **파일을 바로 지웁니다.** D1 `gachi-usage-staging`은 배포할 때 자동으로 만들어집니다.
+   - `TELEGRAM_BOT_TOKEN`: 시험용 봇 토큰
+   - `TELEGRAM_WEBHOOK_SECRET`: 운영과 다른 임의의 긴 문자열
+   - `ALLOWED_USERS`: 시험할 사람 (운영과 같은 형식)
+   - `GOOGLE_SERVICE_ACCOUNT`: 운영과 같은 키를 써도 됩니다 (시험용 시트만 공유했으므로)
+   - `DEV_ROUTES`: `off`
+   ```powershell
+   npx cf deploy --mode staging --secrets-file <파일>
+   ```
+4. **시험용 봇 webhook 연결**: 5번과 같은 방법으로, 시험용 봇 토큰으로 `setWebhook`에 `url=<시험용 배포 주소>/telegram/webhook`, `secret_token=<시험용 TELEGRAM_WEBHOOK_SECRET>`.
+5. 시험용 봇에게 `/start` → 시험용 시트 연결 → 결제 문자 하나 기록해 보기.
+
+### 9-2. 코드를 고친 뒤
+1. `npm run deploy:staging` → 시험용 봇으로 확인
+2. 문제없으면 (확인 후) `npm run deploy`로 운영 배포 → 운영 채팅방에서 한 번 확인
+- 비밀값 하나 바꾸기: `npx cf workers secrets update <이름> --worker gachi-staging --type secret_text --text "…"`
+- 실행 기록: 대시보드 → `gachi-staging` → Observability
+
+### 9-3. 채팅방 저장 형식 (G1)
+채팅방 상태(`ChatData`)에 `version`이 있습니다. 형식을 바꾸는 단계에서는 `src/core/chatData.ts`의 `CHAT_VERSION`을 올리고 `migrateChat()`에 예전 형식을 바꾸는 방법을 추가합니다. 저장된 상태는 읽을 때 자동으로 바뀌므로 따로 옮기는 작업은 필요 없습니다.

@@ -18,7 +18,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `node scripts/check-extraction.ts --model <모델>` — 개발 서버를 켠 상태에서 실제 Workers AI로 샘플 추출 정확도 비교(무료 사용량 소모).
 - `npm run typecheck` — `cf workers types` 후 타입 검사.
 - `npx vp fmt src test --write` — 포맷(탭 들여쓰기). `npx vp lint src test` — 기존 경고가 있으니 **새 경고만** 확인.
-- `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후).
+- `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후). `npm run deploy:staging` — 시험용 Worker `gachi-staging`에 배포(G1, 이것도 확인 후). 공개 서비스 작업은 시험용에서 먼저 확인.
 - `cf` CLI는 프로젝트 devDependency(1.0.0-rc.7)를 `npx cf …`로 사용. 전역 `cf`는 옛 버전이고, PowerShell에서는 `cf.cmd`.
 - 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정).
 

@@ -45,7 +45,7 @@ import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./us
 import { lastWeek, summarizeWeek, weeklyComment } from "./weekly.ts";
 
 export type { ChatData, ChatLink, PendingDraft } from "./chatData.ts";
-export { DRAFT_TTL_MS, emptyChat } from "./chatData.ts";
+export { DRAFT_TTL_MS, emptyChat, migrateChat } from "./chatData.ts";
 
 export interface AgentDeps {
 	allowedUsers: Record<string, string>; // "telegram:111" → "철수"
