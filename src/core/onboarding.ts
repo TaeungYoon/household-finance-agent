@@ -38,10 +38,14 @@ export async function linkSheet(
 	data: ChatData,
 	who: { payer: string; stamp: string },
 	api: SheetsApi,
+	/** 이 시트를 연결할 수 없으면 안내 문구 (다른 가구의 시트, G2) */
+	refuse?: (sheetId: string) => Promise<string | null>,
 ): Promise<Reply> {
 	if (!text) return { text: fmt.ASK_SHEET_URL };
 	try {
 		const sheetId = parseSheetId(text);
+		const refusal = await refuse?.(sheetId);
+		if (refusal) return { text: refusal };
 		const result = await ensureTemplate(api, sheetId);
 		data.link = { sheetId, ledgerTab: result.ledgerTab, linkedBy: who.payer, linkedAt: who.stamp };
 	} catch (error) {

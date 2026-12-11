@@ -35,6 +35,8 @@ export interface Removal {
 export interface ChatData {
 	/** 저장 형식 버전 (G1). 형식을 바꾸면 CHAT_VERSION을 올리고 migrateChat()에 바꾸는 방법을 추가 */
 	version: number;
+	/** 시트 연결. G2부터 원본은 가구(households)이고 여기에는 처리할 때마다 복사해 둠
+	 *  (G2 전에 저장된 채팅방은 이 값으로 가구를 만듦) */
 	link: ChatLink | null;
 	awaitingSheetUrl: boolean;
 	awaitingCorrection: string | null; // 자유 수정 내용을 기다리는 초안 ID
@@ -42,6 +44,8 @@ export interface ChatData {
 	drafts: Record<string, PendingDraft>;
 	/** 삭제 버튼 ID → 지울 기록 (F1, 예전에 저장된 상태에는 없음) */
 	removals?: Record<string, Removal>;
+	/** 가구 멤버 이름 (G2). `link`와 함께 처리할 때마다 가구에서 새로 복사하는 값 */
+	payers?: string[];
 }
 
 /** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */

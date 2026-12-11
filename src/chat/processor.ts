@@ -154,7 +154,7 @@ export class ChatProcessor {
 	 * 보냈으면 true
 	 */
 	async sendWeekly(chatKey: string): Promise<boolean> {
-		const report = await this.agent.weeklyReport(await this.loadChat());
+		const report = await this.agent.weeklyReport(chatKey, await this.loadChat());
 		if (!report) return false;
 		if ((await this.storage.get<string>(WEEKLY_SENT)) === report.week) return false; // 예약 실행 재시도
 		await this.channel.send(chatKey, report.reply);
