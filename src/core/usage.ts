@@ -3,6 +3,7 @@
  *
  * 건마다 결과와 처리 시간만 남깁니다. 결제 내용(금액·가맹점·문자 원문·카드번호)은 남기지 않습니다 (NFR-04, §5.5).
  * 결과(outcome): recorded(touched가 비면 "그대로 기록") / cancelled / deleted_original / not_expense / llm_failed / invalid_image
+ *   / limited(하루 한도, G3) / paused(비상 스위치, G3)
  */
 
 export interface DraftTrace {
@@ -168,6 +169,8 @@ const OUTCOME_LABELS: Record<string, string> = {
 	not_expense: "지출 아님",
 	llm_failed: "처리 실패",
 	invalid_image: "사진 오류",
+	limited: "하루 한도로 막음",
+	paused: "쉬는 중이라 막음",
 };
 /** llama-4-scout neurons / 100만 토큰 (입력, 출력) — Workers AI 요금표 2026-11 */
 const NEURONS_PER_M: [number, number] = [24545, 77273];
@@ -213,7 +216,7 @@ export function buildReport(events: UsageEvent[], today: string): string {
 	lines.push("\n2. 처리 시간 (확인 카드가 나오기까지)");
 	for (const [source, target] of Object.entries(TIME_TARGETS)) {
 		const times = events
-			.filter((e) => e.source === source && !["llm_failed", "invalid_image"].includes(e.outcome))
+			.filter((e) => e.source === source && !["llm_failed", "invalid_image", "limited", "paused"].includes(e.outcome))
 			.map((e) => e.extractSeconds);
 		if (!times.length) continue;
 		const worst = Math.max(...times);

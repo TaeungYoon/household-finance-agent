@@ -2,14 +2,16 @@
  * 같이장부 Worker 입구 (요구사항 v2.0 §9.2).
  * - POST /telegram/webhook: 텔레그램 업데이트 → 비밀 토큰 확인 → 채팅방 Durable Object 줄에 넣고 바로 응답
  * - /dev/...: PC 개발 서버 전용 (DEV_ROUTES=on일 때만)
- * - 예약 실행(일요일 0시 UTC = 서울 9시): 등록된 채팅방마다 주간 보고서 (F2)
+ * - 예약 실행(일요일 0시 UTC = 서울 9시): 등록된 채팅방마다 주간 보고서 (F2), 오래된 하루 한도 숫자 정리 (G3)
  */
 import { ChatRoom } from "./chat/ChatRoom.ts";
 import type { QueuedMessage } from "./chat/processor.ts";
-import { ConfigError, parseAdmins, parseAllowedUsers } from "./config.ts";
+import { ConfigError, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
 import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
 import { D1ChatRegistry, sendWeeklyReports } from "./chat/registry.ts";
+import { D1QuotaStore } from "./chat/quota.ts";
+import { nowIn } from "./core/dates.ts";
 import { botIdOf, handleWebhook, TelegramApi } from "./telegram.ts";
 
 export { ChatRoom };
@@ -22,6 +24,7 @@ export default {
 			try {
 				// 설정 확인만 (누가 쓸 수 있는지는 채팅방에서 정함, G2-2)
 				parseAdmins(env.ADMIN_USERS, parseAllowedUsers(env.ALLOWED_USERS));
+				parseLimit(env.AI_DAILY_LIMIT, "AI_DAILY_LIMIT");
 			} catch (error) {
 				if (!(error instanceof ConfigError)) throw error;
 				// 설정이 잘못되면 오류(5xx)로 답하지 않음: 텔레그램이 같은 메시지를 계속 다시 보내기 때문.
@@ -57,5 +60,10 @@ export default {
 			(message) => console.error(message),
 		);
 		console.log(`주간 보고서: 채팅방 ${sent}곳 처리`);
+		// 하루 한도 숫자는 8일 넘은 것부터 지움 (G3)
+		const weekAgo = nowIn(env.TIMEZONE, new Date(Date.now() - 8 * 86_400_000)).date;
+		await new D1QuotaStore(env.USAGE_DB)
+			.prune(weekAgo)
+			.catch((error: Error) => console.error(`한도 기록 정리 실패: ${error.name}`));
 	},
 } satisfies ExportedHandler<Env>;

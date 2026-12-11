@@ -6,7 +6,7 @@
  * 그래서 확인 대기 초안과 답 대기 상태가 재시작해도 남습니다 (NFR-07).
  *
  * 흐름
- *   허용 사용자 확인 → (시트 미연결이면) 온보딩 → 추출
+ *   가구·멤버 확인 → (시트 미연결이면) 온보딩 → (비상 스위치·하루 한도, G3) → 추출
  *   → 빠진 값을 하나씩 묻기 (금액 → 날짜 → 분류, EX-02·EX-03)
  *   → 확인 카드 (날짜·금액 확인 안내 EX-04·EX-11, 승인취소는 처리 방법 선택 EX-05)
  *   → [기록] 누르면 중복 후보 확인 (EX-06) → 시트에 기록 → 오늘 총지출
@@ -39,6 +39,7 @@ import {
 } from "./models.ts";
 import type { HouseholdStore } from "./households.ts";
 import { Membership } from "./members.ts";
+import { type AiKind, DEFAULT_LIMITS, type Limits, type QuotaStore, takeQuota } from "./quota.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
 import { syncAfterChange, syncCommand } from "./outputSync.ts";
 import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
@@ -63,6 +64,12 @@ export interface AgentDeps {
 	extractor: Extractor;
 	sheetsApi: SheetsApi;
 	usage: UsageLog;
+	/** 하루 한도 세기 (G3) */
+	quota: QuotaStore;
+	/** 하루 한도 (없으면 DEFAULT_LIMITS) */
+	limits?: Partial<Limits>;
+	/** 비상 스위치 (G3): 켜면 AI를 부르지 않음. 버튼·명령은 그대로 */
+	paused?: boolean;
 	/** 주간 보고서 AI 한마디용 (F2). 없으면 한마디 없이 보냄 */
 	commentLlm?: LLMClient;
 	now?: () => Date;
@@ -84,10 +91,12 @@ export class Agent {
 	private readonly now: () => Date;
 	private readonly newId: () => string;
 	private readonly members: Membership;
+	private readonly limits: Limits;
 
 	constructor(private readonly deps: AgentDeps) {
 		this.now = deps.now ?? (() => new Date());
 		this.newId = deps.newId ?? (() => crypto.randomUUID().replace(/-/g, "").slice(0, 6));
+		this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
 		this.members = new Membership({
 			households: deps.households,
 			betaUsers: deps.allowedUsers,
@@ -113,6 +122,26 @@ export class Agent {
 		const id = this.sheet(data).spreadsheetId;
 		await ensureIncomeTab(this.deps.sheetsApi, id);
 		return new LedgerSheet(this.deps.sheetsApi, id, INCOME_TAB);
+	}
+
+	/**
+	 * AI를 부르기 전 확인 (G3): 비상 스위치, 가구별·전체 하루 한도.
+	 * 막히면 안내 문구 (사용 기록에는 결과만 남김), 써도 되면 null
+	 */
+	private async aiBlocked(
+		chat: string,
+		household: string,
+		kind: AiKind,
+		source: string,
+	): Promise<string | null> {
+		if (this.deps.paused) {
+			await this.early(chat, "paused", source, 0, "");
+			return fmt.PAUSED;
+		}
+		const r = await takeQuota(this.deps.quota, this.limits, household, this.clock().date, kind);
+		if (r.ok) return null;
+		await this.early(chat, "limited", source, 0, "");
+		return r.reason === "total" ? fmt.SERVICE_BUSY : fmt.dailyLimitText(kind, this.limits[kind]);
 	}
 
 	/** 결제자 목록 (가구 멤버 이름, 오늘 총지출의 사람별 합계 등) */
@@ -189,12 +218,12 @@ export class Agent {
 				(parseCardMessage(msg.text, today) != null ||
 					parseDepositMessage(msg.text, today) != null));
 		if (!isNewExpense && msg.text) {
-			if (data.awaitingField) return [await this.answerField(msg.text, data)];
-			if (data.awaitingCorrection) return [await this.correct(msg.text, data)];
+			if (data.awaitingField) return [await this.answerField(msg, h.id, data)];
+			if (data.awaitingCorrection) return [await this.correct(msg, h.id, data)];
 		}
 		data.awaitingField = null; // 답을 기다리는 중에 새 결제 문자·사진이 오면 새 지출로 처리
 		data.awaitingCorrection = null;
-		return [await this.extract(msg, payer, data)];
+		return [await this.extract(msg, h.id, payer, data)];
 	}
 
 	/** 시트 주소를 받아 연결하고 가구에 저장 (FR-02~04, G2) */
@@ -238,7 +267,7 @@ export class Agent {
 		}
 		const summary = summarizeWeek(records, range);
 		const comment =
-			summary.count && this.deps.commentLlm
+			summary.count && this.deps.commentLlm && !this.deps.paused // 쉬는 중이면 AI 한마디 없이
 				? await weeklyComment(this.deps.commentLlm, summary)
 				: null;
 		return { reply: { text: fmt.weeklyReportText(summary, today, comment) }, week: range.end };
@@ -277,8 +306,20 @@ export class Agent {
 	}
 
 	// ── 추출 ────────────────────────────────────────────────────
-	private async extract(msg: IncomingMessage, payer: string, data: ChatData): Promise<Reply> {
+	private async extract(
+		msg: IncomingMessage,
+		household: string,
+		payer: string,
+		data: ChatData,
+	): Promise<Reply> {
 		if (msg.text == null && msg.image == null) return { text: fmt.NOT_EXPENSE };
+		const blocked = await this.aiBlocked(
+			msg.chatKey,
+			household,
+			msg.image ? "photo" : "text",
+			msg.image ? "receipt" : "text",
+		);
+		if (blocked) return { text: blocked };
 		const clock = this.clock();
 		let categories: string[];
 		let incomeCategories: string[];
@@ -453,7 +494,12 @@ export class Agent {
 	}
 
 	// ── 빠진 값 답 받기 (EX-02, EX-03) ─────────────────────────────
-	private async answerField(text: string, data: ChatData): Promise<Reply> {
+	private async answerField(
+		msg: IncomingMessage,
+		household: string,
+		data: ChatData,
+	): Promise<Reply> {
+		const text = msg.text!;
 		const [draftId, field] = data.awaitingField!;
 		const pending = data.drafts[draftId];
 		if (!pending) {
@@ -475,6 +521,8 @@ export class Agent {
 		// 분류: 분류표 이름 그대로면 바로, 아니면 LLM에 물어봄 ("아이 실내화" → 육아, "월급" → 급여)
 		if (choicesOf(pending).includes(text.trim()))
 			return this.update(pending, data, { category: text.trim() });
+		const blocked = await this.aiBlocked(msg.chatKey, household, "text", "text");
+		if (blocked) return { text: blocked, choices: cancel }; // 분류 버튼은 그대로 쓸 수 있음
 		data.awaitingField = null;
 		let category: string;
 		const what = pending.draft.kind === "income" ? "수입 내용" : "구매한 것";
@@ -756,11 +804,17 @@ export class Agent {
 		};
 	}
 
-	private async correct(text: string, data: ChatData): Promise<Reply> {
+	private async correct(msg: IncomingMessage, household: string, data: ChatData): Promise<Reply> {
+		const text = msg.text!;
 		const draftId = data.awaitingCorrection!;
-		data.awaitingCorrection = null;
 		const pending = data.drafts[draftId];
-		if (!pending) return { text: fmt.EXPIRED };
+		if (!pending) {
+			data.awaitingCorrection = null;
+			return { text: fmt.EXPIRED };
+		}
+		const blocked = await this.aiBlocked(msg.chatKey, household, "text", "text");
+		if (blocked) return { text: blocked }; // 확인 카드 버튼은 그대로 쓸 수 있음
+		data.awaitingCorrection = null;
 		let result;
 		try {
 			result = await this.deps.extractor.revise(pending.draft, text, {
