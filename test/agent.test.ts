@@ -178,6 +178,20 @@ describe("기본 흐름 (시나리오 ②③)", () => {
 		await h.press(first, "❌");
 		expect(h.ledgerRows().map((r) => r[3])).toEqual(["맥도날드", "아이옷몰"]);
 	});
+	it("기록한 뒤 시트를 다시 읽지 못하면: 기록했다고 알리고 [기록] 버튼은 주지 않음 (G3-2)", async () => {
+		const h = await linked();
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		const { SheetError } = await import("../src/core/google.ts");
+		h.api.batchGetValues = async () => {
+			throw new SheetError("지금 구글 시트 요청이 많아서 잠시 막혔어요");
+		};
+		const done = await h.press(card, "✅");
+		expect(done.text).toContain("기록했어요 ✅");
+		expect(done.text).toContain("합계는 못 보여 드려요");
+		expect(done.choices ?? []).toEqual([]);
+		expect(h.ledgerRows()).toHaveLength(1);
+		expect((await h.press(card, "✅")).text).toContain("만료된 요청"); // 두 번 기록되지 않음
+	});
 });
 
 describe("빠진 값·수정 (EX-02, EX-03, FR-13)", () => {

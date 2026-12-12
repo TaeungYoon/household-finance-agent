@@ -15,7 +15,14 @@
 import { SheetError, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { colLetters, quote } from "./sheetRange.ts";
-import { INCOME_TAB, LedgerSheet, safeText } from "./sheets.ts";
+import {
+	CATEGORY_TAB,
+	INCOME_TAB,
+	LedgerSheet,
+	parseCategoryMap,
+	parseRecords,
+	safeText,
+} from "./sheets.ts";
 
 export const OUTPUT_CONFIG_TAB = "출력설정";
 
@@ -327,6 +334,14 @@ type CategoryMaps = Record<RecordKind, Record<string, string>>;
 
 type SheetInfo = { title: string; sheetId: number };
 
+/** 한 번에 읽어 둔 값 (G3-2). 기록은 읽지 않았으면 undefined */
+interface Loaded {
+	config: string[][];
+	categories: string[][];
+	expense?: LedgerRecord[];
+	income?: LedgerRecord[];
+}
+
 export class OutputSheet {
 	/** 마지막으로 다룬 출력 탭 이름 (안내 문구용, 설정을 읽기 전이면 null) */
 	tab: string | null = null;
@@ -341,28 +356,87 @@ export class OutputSheet {
 
 	/**
 	 * 출력 탭을 지출내역(과 `{구분}`이 있으면 수입내역) 기준으로 다시 씁니다.
-	 * `출력설정` 탭이 없으면 null (아무것도 안 함).
+	 * `출력설정` 탭이 없으면 null (아무것도 안 함). 탭 목록 1번 + 필요한 탭 읽기 1번 (G3-2)
 	 */
 	async sync(options: SyncOptions = {}): Promise<SyncResult[] | null> {
-		const { months } = options;
-		let sheets = await this.api.listSheets(this.spreadsheetId);
+		const sheets = await this.api.listSheets(this.spreadsheetId);
 		if (!sheets.some((s) => s.title === OUTPUT_CONFIG_TAB)) return null;
-		const config = parseOutputConfig(
-			await this.api.getValues(this.spreadsheetId, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`),
-		);
+		const loaded = await this.load(sheets, true, {
+			expense: options.expense == null,
+			income: options.income == null,
+		});
+		loaded.expense ??= options.expense ?? [];
+		loaded.income ??= options.income ?? [];
+		return this.write(sheets, loaded, options.months);
+	}
+
+	/**
+	 * 기록·삭제 뒤 (G3-2): 바뀐 기록 탭을 다시 읽습니다(합계 안내용). `출력설정`이 있으면 출력에 필요한
+	 * 탭(출력설정·분류표·다른 기록 탭)도 같은 요청으로 읽어 두고, 출력 반영 함수를 돌려줍니다.
+	 * 읽기가 실패하면 예외. 출력설정 내용이 잘못된 것은 반영할 때 알려 줍니다.
+	 */
+	async readAfterChange(kind: RecordKind): Promise<{
+		records: LedgerRecord[];
+		sync: ((months: string[]) => Promise<SyncResult[]>) | null;
+	}> {
+		const sheets = await this.api.listSheets(this.spreadsheetId);
+		const withOutput = sheets.some((s) => s.title === OUTPUT_CONFIG_TAB);
+		const loaded = await this.load(sheets, withOutput, {
+			expense: withOutput || kind === "expense",
+			income: withOutput || kind === "income",
+		});
+		const records = (kind === "income" ? loaded.income : loaded.expense) ?? [];
+		return {
+			records,
+			sync: withOutput ? (months) => this.write(sheets, loaded, months) : null,
+		};
+	}
+
+	/**
+	 * 필요한 탭을 요청 한 번으로 읽음 (G3-2). 없는 탭은 읽지 않음(하나라도 없으면 요청 전체가 실패하므로).
+	 * 수입내역 탭은 수입을 한 번도 기록하지 않았으면 없음.
+	 */
+	private async load(
+		sheets: SheetInfo[],
+		withOutput: boolean,
+		need: { expense: boolean; income: boolean },
+	): Promise<Loaded> {
+		const has = (title: string) => sheets.some((s) => s.title === title);
+		const income = new LedgerSheet(this.api, this.spreadsheetId, INCOME_TAB);
+		const ranges: string[] = [];
+		const at = (wanted: boolean, range: string) => (wanted ? ranges.push(range) - 1 : -1);
+		const config = at(withOutput, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`);
+		const categories = at(withOutput && has(CATEGORY_TAB), `${quote(CATEGORY_TAB)}!A:D`);
+		const expense = at(need.expense, this.ledger.range);
+		const earned = at(need.income && has(INCOME_TAB), income.range);
+		const values = ranges.length ? await this.api.batchGetValues(this.spreadsheetId, ranges) : [];
+		const read = (index: number) => (index < 0 ? undefined : values[index]);
+		return {
+			config: read(config) ?? [],
+			categories: read(categories) ?? [],
+			expense: need.expense ? parseRecords(read(expense) ?? []) : undefined,
+			income: need.income ? parseRecords(read(earned) ?? []) : undefined,
+		};
+	}
+
+	/** 읽어 둔 값으로 출력 탭을 다시 씀. months: 월별 탭일 때 다시 쓸 달 (없으면 전부) */
+	private async write(
+		listed: SheetInfo[],
+		loaded: Loaded,
+		months: string[] | undefined,
+	): Promise<SyncResult[]> {
+		let sheets = listed; // 새 달 탭을 만들면 바뀜
+		const config = parseOutputConfig(loaded.config);
 		this.tab = config.tab;
-		// 수입내역 탭은 있을 때만 읽음 (수입을 한 번도 기록하지 않았으면 탭이 없음)
-		const incomeSheet = sheets.some((s) => s.title === INCOME_TAB)
-			? new LedgerSheet(this.api, this.spreadsheetId, INCOME_TAB)
-			: null;
-		const withIncome = hasKind(config) && incomeSheet != null;
-		const [expenseMap, incomeMap, expense, income] = await Promise.all([
-			this.ledger.categoryMap(),
-			withIncome ? this.ledger.incomeCategoryMap() : {},
-			options.expense ?? this.ledger.records(),
-			options.income ?? (incomeSheet ? incomeSheet.records() : []),
-		]);
-		const maps: CategoryMaps = { expense: expenseMap, income: incomeMap };
+		const withIncome = hasKind(config) && sheets.some((s) => s.title === INCOME_TAB);
+		const expense = loaded.expense ?? [];
+		const income = loaded.income ?? [];
+		const maps: CategoryMaps = {
+			expense: parseCategoryMap(loaded.categories.map((row) => [row[0] ?? "", row[1] ?? ""])),
+			income: withIncome
+				? parseCategoryMap(loaded.categories.map((row) => [row[2] ?? "", row[3] ?? ""]))
+				: {},
+		};
 		this.skippedIncome = withIncome ? 0 : income.length;
 		const entries: OutputEntry[] = [
 			...expense.map((record) => ({ record, kind: "expense" as const })),
