@@ -1,5 +1,5 @@
 /** 대화 흐름 테스트 도구: 가짜 LLM + 가짜 시트 + 고정 시각 */
-import { Agent, type ChatData, emptyChat } from "../src/core/agent.ts";
+import { Agent, type AgentDeps, type ChatData, emptyChat } from "../src/core/agent.ts";
 import { Extractor } from "../src/core/extractor.ts";
 import type { LLMClient, LLMImage } from "../src/core/llm/base.ts";
 import { FakeLLM, loadSampleExpectations } from "./fakeLlm.ts";
@@ -61,6 +61,8 @@ export class Harness {
 		allowedUsers: Record<string, string> = { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
 		guard: { limits?: Partial<Limits>; paused?: boolean } = {},
 		templateSheetId?: string,
+		/** 그 밖의 의존성 (예: 받은 편지함·운영자 알림, G5-1) */
+		extra: Partial<AgentDeps> = {},
 	): Agent {
 		return new Agent({
 			allowedUsers,
@@ -77,6 +79,7 @@ export class Harness {
 			...guard,
 			now: () => this.at,
 			newId: () => `d${++this.id}`,
+			...extra,
 		});
 	}
 

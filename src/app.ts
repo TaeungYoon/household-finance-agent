@@ -8,7 +8,17 @@ import { D1HouseholdStore } from "./chat/households.ts";
 import { D1QuotaStore } from "./chat/quota.ts";
 import { D1UsageLog } from "./core/usage.ts";
 import type { Env } from "./env.ts";
-import { TelegramApi } from "./telegram.ts";
+import { D1InboxStore } from "./chat/inbox.ts";
+import { TelegramApi, TelegramChannel } from "./telegram.ts";
+
+/** 운영자에게 1:1 알림 (G5-1). 텔레그램 1:1 대화의 채팅방 ID = 사용자 ID */
+function telegramNotify(token: string | undefined) {
+	if (!token) return undefined;
+	const channel = new TelegramChannel(new TelegramApi(token));
+	return async (userKey: string, text: string) => {
+		if (userKey.startsWith("telegram:")) await channel.send(userKey, { text });
+	};
+}
 
 /** 봇 아이디 (초대 링크용). 텔레그램에 한 번 물어보고 기억함 */
 let botUsername: Promise<string | undefined> | null = null;
@@ -42,6 +52,8 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		templateSheetId: env.TEMPLATE_SHEET_ID?.trim() || undefined,
 		extractor: new Extractor(llm, { textLlm }),
 		commentLlm: textLlm,
+		inbox: new D1InboxStore(env.USAGE_DB),
+		notify: telegramNotify(env.TELEGRAM_BOT_TOKEN),
 		sheetsApi: new GoogleSheetsApi(account),
 		usage: new D1UsageLog(env.USAGE_DB),
 		quota: new D1QuotaStore(env.USAGE_DB),

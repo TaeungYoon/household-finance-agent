@@ -33,6 +33,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 가구(G2): `core/households.ts`. 시트 하나와 멤버들을 묶고, 채팅방 여러 개가 한 가구에 연결됨. 저장은 D1(`chat/households.ts`, 표 `households`·`household_members`·`household_chats`·`household_invites`), 테스트는 `MemoryHouseholdStore`. 시트 연결의 원본은 가구이고, `ChatData.link`·`payers`는 처리할 때마다 복사해 둔 값. 시트 하나는 한 가구에만 연결됨.
 - 비용 보호(G3): `core/quota.ts`. AI를 부르기 전(추출·수정·분류 답) 비상 스위치(`SERVICE_PAUSED`)와 하루 한도(가구별 사진 30·글 100, 전체 `AI_DAILY_LIMIT`)를 확인. 숫자는 D1 `daily_counts`(`chat/quota.ts`).
 - 사용 기록: `core/usage.ts` → D1(`USAGE_DB`). 결과·시간만, 결제 내용은 남기지 않음.
+- 운영자에게 보내기(G5-1): `core/feedback.ts`의 `Feedback`. [🙋 잘못 읽었어요]는 `maskFormat`으로 가린 형식만(원문은 초안에도 안 남김), `/feedback` 의견, D1 `inbox`(`chat/inbox.ts`) + 운영자 1:1 알림(`notify`), 운영자 `/inbox`.
 - 주간 보고서(F2, G3-2b): 채팅방 DO 알람 하나를 입력 처리와 같이 씀. `ChatRoom.alarm()` → `drain()` 뒤 `ChatProcessor.weeklyTick()`이 일요일 9:00~9:10(채팅방마다 `nextWeeklyAt`)이면 `Agent.scheduledWeeklyReport()`(가구당 한 곳: `HouseholdStore.reportChat`, 단톡방 먼저) → 다음 주 알람. 입력이 오면 미래 알람을 지금으로 당김. 예약 실행 `scheduled()`(`0 0 * * SUN`)은 하루 한도 기록 정리만.
 - 기록 삭제(F1): 기록 답장의 [↩️ 방금 기록 취소]와 `/delete`. 버튼 대상은 `ChatData.removals`에 7일 보관, `LedgerSheet.delete()`는 같은 내용의 줄을 다시 찾아 지움.
 - 테스트: 대화 흐름은 `test/harness.ts`(가짜 LLM + `fakeSheetsApi.ts` + 고정 시각)로. 가짜 LLM은 `samples/expected/*.json` 정답을 키워드(문자)·SHA-256(사진)으로 찾아 돌려주므로, 샘플을 추가하면 정답 파일도 함께 추가. 새 샘플을 `sample()`이 못 찾으면 변환 캐시 탓이니 `node_modules/.vitest-cache`를 지우고 다시 실행.

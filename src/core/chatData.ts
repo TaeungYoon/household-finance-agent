@@ -22,6 +22,8 @@ export interface PendingDraft {
 	duplicateChecked: boolean; // EX-06 질문에 "다른 결제예요"라고 답함
 	cancelTarget: LedgerRecord | null; // EX-05 지울 수 있는 원래 결제 기록
 	trace: DraftTrace | null; // 사용 기록용 (결제 내용 없음)
+	/** 받은 문자의 가린 형식 (G5-1, [잘못 읽었어요]용). 원문은 저장하지 않음. 사진·잡담이면 없음 */
+	masked?: string;
 	createdAt?: number; // 만든 시각(ms). 오래된 초안 정리용 (예전에 저장된 초안에는 없음)
 }
 
@@ -29,6 +31,13 @@ export interface PendingDraft {
 export interface Removal {
 	kind: "expense" | "income";
 	record: LedgerRecord;
+	createdAt: number;
+}
+
+/** [🙋 잘못 읽었어요]로 보낼 수 있는 가린 형식 하나 (G5-1). 7일 보관 */
+export interface FormatReport {
+	masked: string;
+	note: string; // 어떤 문제였는지 (예: 못 알아들음, 고친 값: 금액)
 	createdAt: number;
 }
 
@@ -44,6 +53,10 @@ export interface ChatData {
 	drafts: Record<string, PendingDraft>;
 	/** 삭제 버튼 ID → 지울 기록 (F1, 예전에 저장된 상태에는 없음) */
 	removals?: Record<string, Removal>;
+	/** [잘못 읽었어요] 버튼 ID → 가린 형식 (G5-1) */
+	reports?: Record<string, FormatReport>;
+	/** /feedback 다음 메시지를 의견으로 받음 (G5-1) */
+	awaitingFeedback?: boolean;
 	/** 가구 멤버 userKey → 이름 (G2). `link`와 함께 처리할 때마다 가구에서 새로 복사하는 값 */
 	members?: Record<string, string>;
 	/** 단톡방에서 멤버가 되려고 기다리는 사람 (G2-2). rejected면 다시 묻지 않음 */
@@ -107,6 +120,11 @@ export function pruneDrafts(data: ChatData, nowMs: number): void {
 		.sort(([, a], [, b]) => b.createdAt - a.createdAt)
 		.slice(0, MAX_REMOVALS);
 	data.removals = Object.fromEntries(removals);
+	const reports = Object.entries(data.reports ?? {})
+		.filter(([, r]) => nowMs - r.createdAt <= DRAFT_TTL_MS)
+		.sort(([, a], [, b]) => b.createdAt - a.createdAt)
+		.slice(0, MAX_REMOVALS);
+	data.reports = Object.fromEntries(reports);
 }
 
 /** 삭제 버튼 하나를 만듭니다. 돌려준 ID를 버튼 action에 씀 */

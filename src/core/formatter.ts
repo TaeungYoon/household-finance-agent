@@ -2,6 +2,7 @@
 import { amountMatchesEvidence } from "./answers.ts";
 import { DEFAULT_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
 import type { DailyTotal, LedgerRecord } from "./ledger.ts";
+import type { InboxItem } from "./feedback.ts";
 import { type ExpenseDraft, LEDGER_COLUMNS, merchantItemsLabel, paymentLabel } from "./models.ts";
 
 export const UNKNOWN_MARK = "❓";
@@ -377,3 +378,40 @@ export const INTERRUPTED =
 	"⚠️ 앞의 입력을 처리하다가 중단됐어요. 시트에 기록됐는지 확인하고, 안 됐으면 다시 보내 주세요.";
 export const QUEUED = "⏳ 앞의 내역을 읽고 있어요. 순서대로 처리할게요.";
 export const READING_RECEIPT = "🧾 영수증 읽는 중이에요… (10초쯤 걸려요)";
+
+// ── 운영자에게 보내기 (G5-1) ─────────────────────────────────────
+export const WRONG_READ_LABEL = "🙋 잘못 읽었어요";
+
+/** [잘못 읽었어요]를 누르면: 보낼 내용을 그대로 보여 주고 묻기 */
+export function formatReportQuestion(masked: string): string {
+	return (
+		"이 문자의 형식을 운영자에게 보내서 다음부터 잘 읽게 할게요.\n" +
+		"숫자는 0으로, 이름·가게 같은 글자는 ○로 바꿨어요. 아래 내용만 보내요:\n\n" +
+		masked
+	);
+}
+
+export const FEEDBACK_SENT = "보냈어요. 고마워요 🙏";
+export const FEEDBACK_KEPT = "보내지 않았어요.";
+export const FEEDBACK_UNAVAILABLE = "지금은 의견을 받을 수 없어요.";
+export const ASK_FEEDBACK =
+	"운영자에게 보낼 의견을 다음 메시지로 적어 주세요. (불편한 점, 바라는 기능 무엇이든 좋아요)";
+
+/** 운영자 알림 (1:1) */
+export function inboxNotice(item: InboxItem): string {
+	return item.kind === "format"
+		? `📨 잘못 읽은 문자 형식 (${item.note})\n\n${item.text}`
+		: `📨 새 의견 (${item.note})\n\n${item.text}`;
+}
+
+/** /inbox: 최근 받은 것 */
+export function inboxText(items: InboxItem[], total: number): string {
+	if (!items.length) return "받은 의견·문자 형식이 없어요.";
+	const lines = items.map(
+		(i) =>
+			`• ${i.at} ${i.kind === "format" ? `문자 형식 (${i.note})` : `의견 (${i.note})`}\n${i.text}`,
+	);
+	return [`📨 받은 의견·문자 형식 (최근 ${items.length}건 / 모두 ${total}건)`, ...lines].join(
+		"\n\n",
+	);
+}
