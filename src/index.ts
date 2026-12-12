@@ -24,7 +24,8 @@ export default {
 			if (!env.TELEGRAM_BOT_TOKEN) return new Response("not configured", { status: 503 });
 			try {
 				// 설정 확인만 (누가 쓸 수 있는지는 채팅방에서 정함, G2-2)
-				parseAdmins(env.ADMIN_USERS, parseAllowedUsers(env.ALLOWED_USERS));
+				parseAdmins(env.ADMIN_USERS);
+				parseAllowedUsers(env.ALLOWED_USERS);
 				parseLimit(env.AI_DAILY_LIMIT, "AI_DAILY_LIMIT");
 			} catch (error) {
 				if (!(error instanceof ConfigError)) throw error;

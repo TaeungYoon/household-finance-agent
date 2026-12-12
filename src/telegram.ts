@@ -276,12 +276,32 @@ export interface WebhookDeps {
 	log?: (message: string) => void;
 }
 
+/** 비밀 토큰 비교: 글자가 처음 다른 곳에 따라 걸리는 시간이 달라지지 않게 끝까지 비교 (G6-3) */
+export function sameSecret(given: string | null, secret: string): boolean {
+	if (given == null) return false;
+	const a = new TextEncoder().encode(given);
+	const b = new TextEncoder().encode(secret);
+	let diff = a.length ^ b.length;
+	for (let i = 0; i < b.length; i++) diff |= (a[i] ?? 0) ^ b[i];
+	return diff === 0;
+}
+
 /** 텔레그램 webhook 처리. 빨리 응답하기 위해 실제 처리는 채팅방 Durable Object의 줄에 맡깁니다. */
 export async function handleWebhook(request: Request, deps: WebhookDeps): Promise<Response> {
-	if (!deps.secret || request.headers.get("x-telegram-bot-api-secret-token") !== deps.secret) {
+	if (
+		!deps.secret ||
+		!sameSecret(request.headers.get("x-telegram-bot-api-secret-token"), deps.secret)
+	) {
 		return new Response("forbidden", { status: 403 });
 	}
-	const update = (await request.json()) as TgUpdate;
+	let update: TgUpdate;
+	try {
+		update = (await request.json()) as TgUpdate;
+	} catch {
+		// 읽을 수 없는 내용: 오류(5xx)로 답하면 텔레그램이 계속 다시 보내므로 받고 버림
+		deps.log?.("읽을 수 없는 webhook 내용을 버림");
+		return new Response("ok");
+	}
 
 	if (update.callback_query) {
 		const q = update.callback_query;

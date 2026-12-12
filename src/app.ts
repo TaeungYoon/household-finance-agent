@@ -45,7 +45,7 @@ function telegramInviteLink(token: string | undefined) {
 export function buildAlerts(env: Env): Alerts {
 	let admins: string[] = [];
 	try {
-		admins = parseAdmins(env.ADMIN_USERS, parseAllowedUsers(env.ALLOWED_USERS));
+		admins = parseAdmins(env.ADMIN_USERS);
 	} catch {
 		// 설정이 잘못됐으면 알릴 사람을 모름 (실행 기록에만 남음)
 	}
@@ -65,7 +65,7 @@ export async function buildAgent(env: Env): Promise<Agent> {
 	const alert = (kind: string, detail?: string) => alerts.raise(kind, detail);
 	return new Agent({
 		allowedUsers,
-		admins: parseAdmins(env.ADMIN_USERS, allowedUsers),
+		admins: parseAdmins(env.ADMIN_USERS),
 		alert,
 		funnel: new D1FunnelStore(env.USAGE_DB),
 		inviteLink: telegramInviteLink(env.TELEGRAM_BOT_TOKEN),

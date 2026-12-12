@@ -107,12 +107,18 @@ npm run deploy:staging   # 시험용 (gachi-staging, 9번)
 
 **베타 명단 (`ALLOWED_USERS`)**: 새 가계부(가구)를 **만들 수 있는** 사람입니다. 멤버로 초대·승인된 사람은 명단에 없어도 씁니다. 비우면 누구나 만들 수 있습니다(공개할 때, G3 비용 보호 뒤).
 - 형식: `telegram:ID=이름,telegram:ID` (이름은 선택, 새 가계부를 만들 때 결제자 이름으로 씀). ID 찾기는 0-3.
-- 운영자 명령 `/report`도 이 명단의 사람만 볼 수 있습니다(`ADMIN_USERS`를 따로 두려면 `cloudflare.config.ts`에 비밀값으로 선언).
+- 운영자는 이 명단과 **따로** 정합니다(아래 `ADMIN_USERS`).
 - 고치기 (확인 후):
   ```powershell
   npx cf workers secrets update ALLOWED_USERS --worker gachi --type secret_text --text "telegram:…=철수,telegram:…=영희"
   ```
 - G2 전부터 쓰던 채팅방은 처음 메시지를 처리할 때 가구로 옮겨집니다: 시트를 연결했던 사람이 owner, 명단에서 이름이 있는 사람들이 멤버. 같은 시트를 쓰는 1:1 대화와 단톡방은 한 가구로 합쳐집니다.
+
+**운영자 (`ADMIN_USERS`, G6-3)**: `/report`·`/inbox`·`/announce`를 쓰고 오류 알림을 받는 사람입니다. G6-3 전에는 비어 있으면 베타 명단 전체가 운영자였지만, 지인을 베타에 넣어도 운영자가 되지 않게 바꿨습니다. **G6-3이 들어간 버전을 배포하기 전에 꼭 넣습니다**(안 넣으면 `/report`가 "운영자만"으로 막히고 오류 알림이 아무에게도 안 감). 형식은 `telegram:ID`(여러 명이면 쉼표), 이름은 쓰지 않습니다. 넣기 (확인 후, 시험용 먼저):
+```powershell
+npx cf workers secrets update ADMIN_USERS --worker gachi-staging --type secret_text --text "telegram:<내 ID>"
+npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --text "telegram:<내 ID>"
+```
 
 ### 6-1. 새 가구용 템플릿 시트 (G4)
 새 가구가 `/start` → [✨ 새로 만들기]를 누르면 봇이 **[📄 가계부 사본 만들기]** 버튼(템플릿 시트의 `…/copy` 링크)을 줍니다. 누르면 구글이 [사본 만들기]를 물어보고, 그 가구의 드라이브에 가계부가 생깁니다. 사본에는 공유 설정이 따라가지 않으므로 [공유]는 그 가구가 직접 합니다(봇이 [📋 공유할 이메일 복사] 버튼을 줌). 템플릿 시트 ID(`TEMPLATE_SHEET_ID`)가 없으면 예전처럼 빈 시트를 만들라고 안내합니다.
@@ -237,7 +243,22 @@ npm run deploy:staging   # 시험용 (gachi-staging, 9번)
   feedback - 운영자에게 의견 보내기
   ```
   메뉴에서 뺀 `/sheet`·`/name`·`/sync`·`/leave`(G6-1)와 운영자 명령 `/report`·`/inbox`는 그대로 동작합니다(입력하면 됨). `/help` → [⚙️ 더 보기]에 나오고, 운영자 명령은 운영자에게만 보입니다.
-- BotFather 소개 글(`/setdescription`, `/setabouttext`)에는 "한국 카드사·은행 문자와 원화 영수증을 읽어요"를 넣습니다(G5-2, 나머지 소개 문구는 G6).
+- **BotFather 소개 글 (G6-3)**: 운영 배포 뒤 바꿉니다. `<하위 도메인>`은 맨 위 배포 주소의 것(시험용 봇에는 `gachi-staging` 주소).
+  - `/setabouttext` (봇 프로필에 보이는 짧은 글, 120자까지):
+    ```
+    카드 결제 문자·영수증 사진을 보내면 확인 후 내 구글 시트 가계부에 적어 주는 봇이에요. 한국 전용 베타.
+    ```
+  - `/setdescription` (대화를 시작하기 전 빈 화면에 보이는 글, 512자까지):
+    ```
+    같이장부는 부부·가족이 같이 쓰는 가계부 봇이에요.
+    • 카드 결제 문자를 붙여 넣거나 영수증 사진을 보내면 읽어서 확인 카드를 보여 줘요
+    • [✅ 기록]을 누르면 내 구글 시트 가계부에 적어요
+    • 단톡방에 넣으면 같이 기록하고, 일요일 아침에 주간 요약이 와요
+    한국 카드사·은행 문자와 원화 영수증을 읽어요. 지금은 무료 베타예요.
+    개인정보 처리방침: https://gachi.<하위 도메인>.workers.dev/privacy
+    ```
+  - BotFather의 봇 설정에 개인정보 처리방침 주소를 넣는 메뉴가 있으면 같은 `/privacy` 주소를 넣습니다.
+  - 명령 메뉴(`/setcommands`)는 위 목록 그대로입니다(`/leave`·`/announce`는 메뉴에 넣지 않음).
 
 ## 9. 시험용 환경 (G1)
 운영 봇·시트를 건드리지 않고 새 기능을 실제 텔레그램으로 시험하는 두 번째 환경입니다. 코드는 같고, `--mode staging`으로 배포하면 아래가 모두 따로 만들어집니다.
