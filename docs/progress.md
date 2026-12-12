@@ -81,20 +81,20 @@ G3~G6 코드는 모두 main에 머지됨(PR #42~#51). **남은 건 집 PC에서 
 | 환경 | 들어간 것 | 빠진 것 |
 |---|---|---|
 | 운영 `gachi` | F1 삭제·F2 주간 보고서까지 (12/11) | G1~G6 전부 |
-| 시험용 `gachi-staging` | G2-2까지 (PR #41) | G3-1~G6 (PR #42~#51) |
+| 시험용 `gachi-staging` | G6까지 전부 (12/12, PR #53까지, 봇에서 확인 중) | — |
 
 **다음 할 일 (순서대로, 집 PC)**
 1. ✅ (12/12) `git pull` → `npm test` 393개 통과. 처음엔 2개 실패: Windows 줄바꿈(`\r\n`)으로 받은 샘플 때문(→ `.gitattributes`로 `\n` 고정), G6-1 `inHousehold`를 모르던 옛 테스트(→ 테스트 고침). 다른 PC에서 이미 받아 둔 파일이 수정됨으로 보이면 내용 변화가 없는지 확인 후 다시 받기.
-2. 템플릿 시트 만들기 (안내서 6-1, 운영 시트의 **사본**에서 데이터만 지움).
-3. 시험용 비밀값 (확인 후): **`ADMIN_USERS`(필수, G6-3 — 없으면 `/report` 막힘·오류 알림 안 감)**, `TEMPLATE_SHEET_ID`, `OPERATOR_CONTACT`(선택). 명령은 안내서 6·6-1·6-3.
-4. `npm run deploy:staging` (확인 후) → 시험용 봇에서 확인
+2. ✅ (12/12) 템플릿 시트 만들기 (안내서 6-1). `부부공동가계부 (템플릿)`, ID는 비밀값에만.
+3. ✅ (12/12) 시험용 비밀값: `ADMIN_USERS`(운영자 한 명), `TEMPLATE_SHEET_ID`, `SERVICE_PAUSED`=`off`, `OPERATOR_CONTACT`=공백 한 칸. **`cloudflare.config.ts`의 비밀값이 하나라도 없으면 `cf deploy`가 막힘**(처음 배포가 `SERVICE_PAUSED`·`OPERATOR_CONTACT` 없음으로 실패했음). 명령은 안내서 6·6-1·6-3·비용 보호.
+4. ✅ 배포 (12/12) `npm run deploy:staging` → 시험용 봇 확인: ✅ 새로 만들기(템플릿 사본 → 공유 안내 → 연결 → 기록, 새 달 탭 생성, `{멤버1}` → 남편·남편카드), 기록·취소, `/help`, 잘못 읽었어요·`/feedback` → 운영자 알림, `/inbox`, `/report` 공개 지표, `/announce`, 공개 페이지. ⬜ 계정 두 개, 단톡방 주간 보고서
    - 결제 문자 기록·[↩️ 방금 기록 취소], `/help`, `/feedback`, [🙋 잘못 읽었어요] → 운영자 알림·`/inbox`
    - `/start` → [✨ 새로 만들기] → 사본 만들기 → 공유 → 주소 붙여 넣기 → 기록까지
    - `/report`(맨 아래 "5. 공개 지표"), `/announce 시험`(시험용 가구에만 감)
    - Worker 주소의 `/about`·`/privacy`·`/terms`
    - 계정 두 개(철수·영희 역할): [🏠 …여기서 쓰기], 단톡방 승인 카드(owner만), `/invite`, `/name`, `/leave`(멤버 나가기 → 만든 분 가계부 지우기)
    - 단톡방에 메시지 한 번(주간 보고서 알람 걸기) → 일요일 9:00~9:10에 단톡방 한 곳에만 오는지
-5. 운영 배포 (확인 후): 운영 Worker에 `ADMIN_USERS`를 **먼저** 넣고 `/deploy` → 쓰던 단톡방에 메시지 한 번(기존 채팅방은 가구로 옮겨지고 주간 보고서 알람이 걸림) → BotFather `/setcommands`·`/setabouttext`·`/setdescription`(안내서 8번).
+5. 운영 배포 (확인 후): 운영 Worker에 `ADMIN_USERS`·`TEMPLATE_SHEET_ID`·`SERVICE_PAUSED`(`off`)·`OPERATOR_CONTACT`(공백 한 칸 또는 이메일)를 **먼저** 넣고 `/deploy` → 쓰던 단톡방에 메시지 한 번(기존 채팅방은 가구로 옮겨지고 주간 보고서 알람이 걸림) → BotFather `/setcommands`·`/setabouttext`·`/setdescription`(안내서 8번).
 6. 문제가 나오면 `fix/…` 브랜치로 고침. 다 되면 이 표의 배포 상태를 고침.
 
 **기다리는 확인**
