@@ -94,9 +94,9 @@ G3~G6 코드는 모두 main에 머지됨(PR #42~#51). **남은 건 집 PC에서 
    - Worker 주소의 `/about`·`/privacy`·`/terms`
    - 계정 두 개(철수·영희 역할): [🏠 …여기서 쓰기], 단톡방 승인 카드(owner만), `/invite`, `/name`, `/leave`(멤버 나가기 → 만든 분 가계부 지우기)
    - 단톡방에 메시지 한 번(주간 보고서 알람 걸기) → 일요일 9:00~9:10에 단톡방 한 곳에만 오는지
-4-1. 🔄 사용 안내 페이지 `/guide`(FR-33, 12/12, `feature/guide-page`): 공개 페이지에 사용법, `/help`·첫 인사에 [📖 사용 안내] 버튼(비밀값 `PUBLIC_URL`). 머지 후 시험용에 `PUBLIC_URL` → `npm run deploy:staging` → `/help`에서 열리는지 확인. ✅ PR #55 시험용 배포.
-4-2. 🔄 안내 개편(12/12, `feature/guide-redesign`): 사용 설명서식 구성(요약 카드·번호 단계·팁 상자·자주 묻는 질문·명령 모음), 실제 봇 문구로 그린 대화 예시, 영어판 `/en/…`과 언어 전환, 준비하기(텔레그램·구글 계정)와 봇 열기 링크, 빠른 시작 `/quickstart`(랜딩형: 맨 위 큰 시작 버튼·3단계 카드·대화 예시, 지인 베타 초대 때 보낼 주소), 사용자에게 보이는 이름을 공동가계부로(시트 표시 글자 `같이장부`는 그대로). 요구사항 v2.12. 운영 배포 뒤 BotFather `/setname`으로 봇 표시 이름도 바꿈.
-5. 운영 배포 (12/13 주간 보고서를 받은 뒤, 확인 후): 운영 Worker에 `ADMIN_USERS`·`TEMPLATE_SHEET_ID`·`SERVICE_PAUSED`(`off`)·`OPERATOR_CONTACT`(공백 한 칸 또는 이메일)·`PUBLIC_URL`(운영 Worker 주소)을 **먼저** 넣고 `/deploy` → 쓰던 단톡방에 메시지 한 번(기존 채팅방은 가구로 옮겨지고 주간 보고서 알람이 걸림) → BotFather `/setcommands`·`/setabouttext`·`/setdescription`(안내서 8번).
+4-1. ✅ 사용 안내 페이지 `/guide`(FR-33, 12/12, `feature/guide-page`): 공개 페이지에 사용법, `/help`·첫 인사에 [📖 사용 안내] 버튼(비밀값 `PUBLIC_URL`). 머지 후 시험용에 `PUBLIC_URL` → `npm run deploy:staging` → `/help`에서 열리는지 확인. ✅ PR #55 시험용 배포.
+4-2. ✅ 안내 개편(12/12, `feature/guide-redesign`): 사용 설명서식 구성(요약 카드·번호 단계·팁 상자·자주 묻는 질문·명령 모음), 실제 봇 문구로 그린 대화 예시, 영어판 `/en/…`과 언어 전환, 준비하기(텔레그램·구글 계정)와 봇 열기 링크, 빠른 시작 `/quickstart`(랜딩형: 맨 위 큰 시작 버튼·3단계 카드·대화 예시, 지인 베타 초대 때 보낼 주소), 사용자에게 보이는 이름을 공동가계부로(시트 표시 글자 `같이장부`는 그대로). 요구사항 v2.12. 운영 배포 뒤 BotFather `/setname`으로 봇 표시 이름도 바꿈. ✅ PR #56 시험용 배포(12/12): 휴대폰에서 `/quickstart` 시작 버튼·`@아이디` 검색·English 전환·`/help` 안내 버튼 모두 정상.
+5. 운영 배포 (12/13 주간 보고서를 받은 뒤, 확인 후. 12/12 밤 운영 Worker 예약 시각만 `0 21 * * SAT`(일 06:00 서울)로 바꿈, 배포하면 설정 파일 값 `0 0 * * SUN`으로 돌아감): 운영 Worker에 `ADMIN_USERS`·`TEMPLATE_SHEET_ID`·`SERVICE_PAUSED`(`off`)·`OPERATOR_CONTACT`(공백 한 칸 또는 이메일)·`PUBLIC_URL`(운영 Worker 주소)을 **먼저** 넣고 `/deploy` → 쓰던 단톡방에 메시지 한 번(기존 채팅방은 가구로 옮겨지고 주간 보고서 알람이 걸림) → BotFather `/setcommands`·`/setabouttext`·`/setdescription`·`/setname`(공동가계부, 안내서 8번).
 6. 문제가 나오면 `fix/…` 브랜치로 고침. 다 되면 이 표의 배포 상태를 고침.
 
 **기다리는 확인**
