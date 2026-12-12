@@ -28,6 +28,9 @@ export interface ServiceAccount {
 export interface SheetsApi {
 	listSheets(spreadsheetId: string): Promise<{ title: string; sheetId: number }[]>;
 	getValues(spreadsheetId: string, range: string): Promise<string[][]>;
+	/** 여러 범위를 한 번에 읽음 (요청 한 번 = 읽기 한도 1회, G3-2). 범위 순서대로 돌려줌.
+	 *  없는 탭이 하나라도 있으면 전체가 실패하므로 탭이 있는지 먼저 확인할 것 */
+	batchGetValues(spreadsheetId: string, ranges: string[]): Promise<string[][][]>;
 	updateValues(spreadsheetId: string, range: string, values: (string | number)[][]): Promise<void>;
 	/** 줄 추가 후 추가된 범위(예: '지출내역'!A5:I5)를 돌려줌.
 	 *  새 줄을 끼워 넣지 않고 표 아래 빈 줄에 씁니다 (빈 줄에는 템플릿의 날짜·금액 서식이 있음) */
@@ -105,6 +108,13 @@ export function shareHint(email: string): string {
 
 type Fetch = typeof fetch;
 
+/**
+ * 구글 시트 한도 초과(429)일 때 다시 시도할 대기 시간(ms). 구글 안내대로 점점 늘리고(2·4·8·16·32초)
+ * 조금씩 흩뜨림. 서비스 계정 하나가 모든 가구의 시트를 다루므로 한도(분당 읽기·쓰기 각 60회)는
+ * 서비스 전체가 같이 씀 (G3-2). 다 기다려도 안 되면 포기하고 안내함.
+ */
+export const RATE_LIMIT_WAITS_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
+
 /** 실제 Google Sheets REST API */
 export class GoogleSheetsApi implements SheetsApi {
 	private token: { value: string; expiresAt: number } | null = null;
@@ -113,6 +123,8 @@ export class GoogleSheetsApi implements SheetsApi {
 		private readonly account: ServiceAccount,
 		private readonly fetcher: Fetch = (...args) => fetch(...args),
 		private readonly now: () => number = () => Date.now(),
+		private readonly sleep: (ms: number) => Promise<void> = (ms) =>
+			new Promise((resolve) => setTimeout(resolve, ms)),
 	) {}
 
 	private async accessToken(): Promise<string> {
@@ -136,14 +148,27 @@ export class GoogleSheetsApi implements SheetsApi {
 	}
 
 	private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-		const res = await this.fetcher(`${API}/${path}`, {
-			method,
-			headers: {
-				authorization: `Bearer ${await this.accessToken()}`,
-				"content-type": "application/json",
-			},
-			body: body === undefined ? undefined : JSON.stringify(body),
-		});
+		let res: Response;
+		for (let attempt = 0; ; attempt++) {
+			res = await this.fetcher(`${API}/${path}`, {
+				method,
+				headers: {
+					authorization: `Bearer ${await this.accessToken()}`,
+					"content-type": "application/json",
+				},
+				body: body === undefined ? undefined : JSON.stringify(body),
+			});
+			// 429는 처리하지 않은 요청이라 쓰기(줄 추가 등)도 다시 보내도 같은 줄이 두 번 생기지 않음
+			if (res.status !== 429 || attempt >= RATE_LIMIT_WAITS_MS.length) break;
+			const after = Number(res.headers.get("retry-after"));
+			const wait =
+				after > 0 ? after * 1000 : RATE_LIMIT_WAITS_MS[attempt] + Math.floor(Math.random() * 1000);
+			await this.sleep(wait);
+		}
+		if (res.status === 429)
+			throw new SheetError(
+				"지금 구글 시트 요청이 많아서 잠시 막혔어요. 1분쯤 뒤에 다시 시도해 주세요",
+			);
 		if (res.status === 403 || res.status === 404)
 			throw new SheetAccessDenied(shareHint(this.account.client_email));
 		if (!res.ok)
@@ -165,6 +190,15 @@ export class GoogleSheetsApi implements SheetsApi {
 			`${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`,
 		);
 		return body.values ?? [];
+	}
+
+	async batchGetValues(id: string, ranges: string[]) {
+		const query = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join("&");
+		const body = await this.call<{ valueRanges?: { values?: string[][] }[] }>(
+			"GET",
+			`${encodeURIComponent(id)}/values:batchGet?${query}`,
+		);
+		return ranges.map((_, i) => body.valueRanges?.[i]?.values ?? []);
 	}
 
 	async updateValues(id: string, range: string, values: (string | number)[][]) {

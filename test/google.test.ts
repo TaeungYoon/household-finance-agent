@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	GoogleSheetsApi,
 	parseServiceAccount,
+	RATE_LIMIT_WAITS_MS,
 	SheetAccessDenied,
 	SheetError,
 	signJwt,
@@ -77,8 +78,16 @@ describe("REST 호출", () => {
 				return Response.json({ access_token: `tok${calls.length}`, expires_in: 3600 });
 			return respond(url, init ?? {});
 		}) as typeof fetch;
-		const api = new GoogleSheetsApi(account, fetcher, () => now);
-		return { api, calls, advance: (ms: number) => (now += ms) };
+		const waits: number[] = [];
+		const api = new GoogleSheetsApi(
+			account,
+			fetcher,
+			() => now,
+			async (ms) => {
+				waits.push(ms);
+			},
+		);
+		return { api, calls, waits, advance: (ms: number) => (now += ms) };
 	}
 
 	it("토큰을 재사용하고 만료가 가까우면 새로 받음", async () => {
@@ -120,5 +129,41 @@ describe("REST 호출", () => {
 		await expect(missing.api.listSheets("ID")).rejects.toThrow(SheetAccessDenied);
 		const broken = await setup(() => new Response("no", { status: 500 }));
 		await expect(broken.api.listSheets("ID")).rejects.toThrow("500");
+	});
+
+	it("여러 범위를 한 번에 읽고 순서대로 돌려줌 (G3-2)", async () => {
+		const { api, calls } = await setup(() =>
+			Response.json({ valueRanges: [{ values: [["a"]] }, {}, { values: [["c"]] }] }),
+		);
+		expect(
+			await api.batchGetValues("ID", ["'지출내역'!A:I", "'출력설정'!A1:C", "'분류표'!A:D"]),
+		).toEqual([[["a"]], [], [["c"]]]);
+		const url = calls.at(-1)!.url;
+		expect(url).toContain("/ID/values:batchGet?ranges=");
+		expect(url).toContain(`&ranges=${encodeURIComponent("'출력설정'!A1:C")}&`);
+	});
+
+	it("429(한도 초과)는 기다렸다가 다시 보냄, Retry-After가 있으면 따름 (G3-2)", async () => {
+		let busy = 2;
+		const { api, calls, waits } = await setup(() =>
+			busy-- > 0
+				? new Response("slow down", {
+						status: 429,
+						headers: busy === 1 ? { "retry-after": "3" } : {},
+					})
+				: Response.json({ updates: { updatedRange: "'지출내역'!A5:I5" } }),
+		);
+		expect(await api.appendValues("ID", "'지출내역'!A:I", [["x"]])).toBe("'지출내역'!A5:I5");
+		expect(calls.filter((c) => c.url.includes(":append"))).toHaveLength(3);
+		expect(waits[0]).toBe(3000);
+		expect(waits[1]).toBeGreaterThanOrEqual(RATE_LIMIT_WAITS_MS[1]);
+		expect(waits[1]).toBeLessThan(RATE_LIMIT_WAITS_MS[1] + 1000);
+	});
+
+	it("429가 계속되면 몇 번 기다린 뒤 안내 (G3-2)", async () => {
+		const { api, waits } = await setup(() => new Response("slow down", { status: 429 }));
+		await expect(api.getValues("ID", "'a'!A1")).rejects.toThrow(SheetError);
+		await expect(api.getValues("ID", "'a'!A1")).rejects.toThrow("1분쯤 뒤에");
+		expect(waits).toHaveLength(RATE_LIMIT_WAITS_MS.length * 2);
 	});
 });

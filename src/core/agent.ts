@@ -41,7 +41,7 @@ import type { HouseholdStore } from "./households.ts";
 import { Membership } from "./members.ts";
 import { type AiKind, DEFAULT_LIMITS, type Limits, type QuotaStore, takeQuota } from "./quota.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
-import { syncAfterChange, syncCommand } from "./outputSync.ts";
+import { readAndSync, syncCommand } from "./outputSync.ts";
 import { dailyTotalOf, ensureIncomeTab, INCOME_TAB, LedgerSheet, monthTotalOf } from "./sheets.ts";
 import type { Choice, IncomingMessage, Reply } from "./types.ts";
 import { buildReport, type DraftTrace, finishedEvent, type UsageLog } from "./usage.ts";
@@ -283,22 +283,14 @@ export class Agent {
 		return null;
 	}
 
-	/** 기록·삭제 뒤 출력 가계부 반영 (D1). 실패해도 기록은 그대로, 안내 문구만 돌려줌.
-	 *  date: 기록·삭제한 결제 날짜 (월별 탭이면 그 달 탭만 다시 씀, D2) */
-	private syncOutput(
+	/** 기록·삭제 뒤: 바뀐 탭을 다시 읽고(records) 출력 가계부에 반영 (D1, G3-2). 읽기 실패는 예외,
+	 *  출력 실패는 기록은 그대로 두고 안내 문구(note)만. date: 기록·삭제한 결제 날짜 (월별 탭이면 그 달만, D2) */
+	private afterChange(
 		data: ChatData,
-		records: LedgerRecord[],
+		kind: Removal["kind"],
 		date: string,
-		kind: "expense" | "income" = "expense",
-	): Promise<string> {
-		return syncAfterChange(
-			this.deps.sheetsApi,
-			this.sheet(data),
-			records,
-			date,
-			this.deps.log,
-			kind,
-		);
+	): Promise<{ records: LedgerRecord[]; note: string }> {
+		return readAndSync(this.deps.sheetsApi, this.sheet(data), kind, date, this.deps.log);
 	}
 
 	private async report(): Promise<Reply> {
@@ -626,7 +618,7 @@ export class Agent {
 			throw error;
 		}
 		const income = draft.kind === "income";
-		let records: LedgerRecord[];
+		const kind = income ? "income" : "expense";
 		let rowNumber: number;
 		try {
 			const sheet = income ? await this.incomeSheet(data) : this.sheet(data);
@@ -651,7 +643,6 @@ export class Agent {
 				}
 			}
 			rowNumber = await sheet.append(row);
-			records = await sheet.records(); // 한 번 읽어 합계와 출력 반영에 같이 씀
 		} catch (error) {
 			return {
 				text: `${sheetFailure(error).message}\n(아직 기록하지 않았어요. 다시 눌러 주세요)`,
@@ -659,26 +650,26 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
-		const choices = this.undoChoice(data, income ? "income" : "expense", records, rowNumber);
-		if (income) {
-			let done = "수입 기록했어요 ✅";
-			if (draft.date !== clock.date)
-				done += ` (${fmt.shortDay(draft.date, clock.date)} 수입으로 기록)`;
-			const month = monthTotalOf(records, draft.date!.slice(0, 7));
-			const note = await this.syncOutput(data, records, draft.date!, "income"); // E3
-			return {
-				text: `${done}\n${fmt.monthIncomeText(month, this.payersOf(data), clock.date)}${note}`,
-				choices,
-			};
+		let done = income ? "수입 기록했어요 ✅" : "기록했어요 ✅";
+		if (draft.date !== clock.date)
+			done += ` (${fmt.shortDay(draft.date, clock.date)} ${income ? "수입으로" : "지출로"} 기록)`;
+		let after;
+		try {
+			after = await this.afterChange(data, kind, draft.date!); // 합계와 출력 반영 (E3)
+		} catch (error) {
+			// 기록은 됐음. 다시 누르면 두 번 기록되므로 기록 버튼은 주지 않음 (G3-2)
+			return { text: `${done}\n${fmt.totalUnavailable(sheetFailure(error).message)}` };
 		}
-		const total = dailyTotalOf(records, clock.date);
-		const outputNote = await this.syncOutput(data, records, draft.date!);
-		let done = "기록했어요 ✅";
-		if (draft.date !== clock.date) done += ` (${fmt.shortDay(draft.date, clock.date)} 지출로 기록)`;
-		return {
-			text: `${done}\n${fmt.dailyTotalText(total, this.payersOf(data))}${outputNote}`,
-			choices,
-		};
+		const { records, note } = after;
+		const choices = this.undoChoice(data, kind, records, rowNumber);
+		const summary = income
+			? fmt.monthIncomeText(
+					monthTotalOf(records, draft.date!.slice(0, 7)),
+					this.payersOf(data),
+					clock.date,
+				)
+			: fmt.dailyTotalText(dailyTotalOf(records, clock.date), this.payersOf(data));
+		return { text: `${done}\n${summary}${note}`, choices };
 	}
 
 	// ── 기록 삭제 (F1) ──────────────────────────────────────────
@@ -752,6 +743,7 @@ export class Agent {
 				],
 			};
 		let records: LedgerRecord[];
+		let note: string;
 		try {
 			const expense = this.sheet(data);
 			const sheet =
@@ -759,7 +751,7 @@ export class Agent {
 					? new LedgerSheet(this.deps.sheetsApi, expense.spreadsheetId, INCOME_TAB)
 					: expense;
 			await sheet.delete(record);
-			records = await sheet.records();
+			({ records, note } = await this.afterChange(data, removal.kind, record.date));
 		} catch (error) {
 			return { text: sheetFailure(error).message };
 		}
@@ -772,7 +764,6 @@ export class Agent {
 						today,
 					)
 				: fmt.dailyTotalText(dailyTotalOf(records, today), this.payersOf(data));
-		const note = await this.syncOutput(data, records, record.date, removal.kind);
 		return { text: `${fmt.removedText(removal.kind, record, today)}\n${summary}${note}` };
 	}
 
@@ -785,17 +776,16 @@ export class Agent {
 		if (!target) return this.nextStep(pending, data);
 		const today = this.clock().date;
 		let total;
-		let records: LedgerRecord[];
+		let outputNote: string;
 		try {
-			const sheet = this.sheet(data);
-			await sheet.delete(target);
-			records = await sheet.records();
+			await this.sheet(data).delete(target);
+			let records: LedgerRecord[];
+			({ records, note: outputNote } = await this.afterChange(data, "expense", target.date));
 			total = dailyTotalOf(records, today);
 		} catch (error) {
 			return { text: sheetFailure(error).message };
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "deleted_original");
-		const outputNote = await this.syncOutput(data, records, target.date);
 		return {
 			text:
 				`원래 내역(${fmt.shortDay(target.date, today)} ${target.merchantItems} ${fmt.won(target.amount)})을 지웠어요 🗑\n` +

@@ -42,6 +42,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `src/core/`는 창구(텔레그램)·플랫폼과 무관하게 유지. `console`을 직접 쓰지 말고 주입받은 `log` 사용. 채팅방 상태는 `ChatData`(Durable Object 저장소)에 저장됨.
 - 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐이고, 월별 탭(`{연}-{월}`)이면 `양식 탭`을 복사해 새 달 탭을 만듦(FR-04, FR-22). 사용자 글자는 `safeText`로 수식 실행 방지.
 - 시트 오류는 `sheetFailure(error)`로 받아 안내하고, 그 밖의 오류는 다시 던짐.
+- 구글 시트 한도: 서비스 계정 하나로 모든 가구 시트를 다루므로 **서비스 전체가 분당 읽기 60·쓰기 60**을 나눠 씀. 여러 탭은 `batchGetValues` 한 번으로 읽고(없는 탭이 끼면 전체 실패하니 `listSheets`로 먼저 확인), 요청 수는 `test/sheetCalls.test.ts`가 고정함. 429는 `GoogleSheetsApi`가 기다렸다가 다시 보냄.
 - 가짜 LLM(`test/fakeLlm.ts`)과 샘플은 테스트 전용. `src/`에서 import하면 배포본에 샘플 사진이 들어감.
 - `cloudflare.config.ts`의 `compatibilityDate`는 테스트 런타임 최대치(2026-11-23)를 넘기면 안 됨.
 - `DEV_ROUTES`는 비밀값(배포본 `off`). 개발 서버에서 Workers AI는 실제 Cloudflare에 연결되어 무료 사용량을 씀.

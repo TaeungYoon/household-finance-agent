@@ -7,27 +7,30 @@ import type { LedgerSheet } from "./sheets.ts";
 import type { Reply } from "./types.ts";
 
 /**
- * 기록·삭제 뒤 출력 탭을 다시 씁니다. 출력은 부가 기능이라 실패해도 기록은 그대로 두고,
- * 답장 끝에 붙일 안내 문구만 돌려줍니다 (성공하거나 출력설정이 없으면 빈 문자열).
+ * 기록·삭제 뒤: 바뀐 기록 탭을 다시 읽고(합계 안내용) 출력 탭을 다시 씁니다 (G3-2: 출력에 필요한 탭도
+ * 같은 요청으로 읽음). 읽기가 실패하면 예외.
+ * 출력은 부가 기능이라 실패해도 기록은 그대로 두고, 답장 끝에 붙일 안내 문구(note)만 돌려줍니다
+ * (성공하거나 출력설정이 없으면 빈 문자열).
  * changedDate: 기록·삭제한 결제 날짜. 월별 탭이면 그 달 탭만 다시 씁니다.
- * kind: records가 지출내역 기록인지 수입내역 기록인지 (E3). 다른 쪽은 sync가 읽습니다.
+ * kind: 바뀐 것이 지출내역인지 수입내역인지 (E3). records도 그 탭의 기록입니다.
  */
-export async function syncAfterChange(
+export async function readAndSync(
 	api: SheetsApi,
 	ledger: LedgerSheet,
-	records: LedgerRecord[] | undefined,
+	kind: RecordKind,
 	changedDate: string,
 	log?: (message: string) => void,
-	kind: RecordKind = "expense",
-): Promise<string> {
+): Promise<{ records: LedgerRecord[]; note: string }> {
 	const output = new OutputSheet(api, ledger.spreadsheetId, ledger);
+	const { records, sync } = await output.readAfterChange(kind);
+	if (!sync) return { records, note: "" };
 	try {
-		await output.sync({ [kind]: records, months: [changedDate.slice(0, 7)] });
-		return "";
+		await sync([changedDate.slice(0, 7)]);
+		return { records, note: "" };
 	} catch (error) {
 		if (!(error instanceof SheetError)) log?.(`출력 반영 실패: ${String(error).slice(0, 200)}`);
 		const why = error instanceof SheetError ? error.message : "알 수 없는 오류";
-		return `\n${fmt.outputSyncFailed(output.tab, why, kind)}`;
+		return { records, note: `\n${fmt.outputSyncFailed(output.tab, why, kind)}` };
 	}
 }
 

@@ -26,6 +26,8 @@ function parseRange(range: string): {
 	};
 }
 
+const READS = new Set(["listSheets", "getValues", "batchGetValues"]);
+
 export class FakeSheetsApi implements SheetsApi {
 	tabs: Tab[] = [];
 	requests: Record<string, unknown>[] = [];
@@ -52,8 +54,20 @@ export class FakeSheetsApi implements SheetsApi {
 		if (this.denied) throw new (class extends Error {})("denied");
 	}
 
+	/** API 요청 기록 (요청 이름만, 시트 한도 계산·호출 횟수 확인용, G3-2) */
+	calls: string[] = [];
+
+	/** 구글 한도 기준 읽기·쓰기 요청 수 */
+	get readCalls() {
+		return this.calls.filter((c) => READS.has(c)).length;
+	}
+	get writeCalls() {
+		return this.calls.filter((c) => !READS.has(c)).length;
+	}
+
 	async listSheets() {
 		this.check();
+		this.calls.push("listSheets");
 		return this.tabs.map((t) => ({ title: t.title, sheetId: t.sheetId }));
 	}
 
@@ -62,7 +76,19 @@ export class FakeSheetsApi implements SheetsApi {
 
 	async getValues(_id: string, range: string) {
 		this.check();
+		this.calls.push("getValues");
 		this.reads.push(range);
+		return this.read(range);
+	}
+
+	async batchGetValues(_id: string, ranges: string[]) {
+		this.check();
+		this.calls.push("batchGetValues");
+		this.reads.push(...ranges);
+		return ranges.map((range) => this.read(range)); // 없는 탭이 있으면 실제 API처럼 전체 실패
+	}
+
+	private read(range: string): string[][] {
 		const r = parseRange(range);
 		const t = this.tab(r.title);
 		const rows = t.grid.slice(r.startRow, r.endRow === undefined ? undefined : r.endRow + 1);
@@ -80,6 +106,11 @@ export class FakeSheetsApi implements SheetsApi {
 	}
 
 	async updateValues(_id: string, range: string, values: (string | number)[][]) {
+		this.calls.push("updateValues");
+		this.write(range, values);
+	}
+
+	private write(range: string, values: (string | number)[][]) {
 		const r = parseRange(range);
 		const t = this.tab(r.title);
 		values.forEach((row, i) => {
@@ -92,6 +123,7 @@ export class FakeSheetsApi implements SheetsApi {
 	}
 
 	async appendValues(_id: string, range: string, values: (string | number)[][]) {
+		this.calls.push("appendValues");
 		const t = this.tab(parseRange(range).title);
 		for (const row of values) {
 			this.appendedWith.push(row);
@@ -104,13 +136,15 @@ export class FakeSheetsApi implements SheetsApi {
 
 	valueWrites = 0;
 
-	async batchUpdateValues(id: string, data: { range: string; values: (string | number)[][] }[]) {
+	async batchUpdateValues(_id: string, data: { range: string; values: (string | number)[][] }[]) {
 		this.check();
+		this.calls.push("batchUpdateValues");
 		this.valueWrites++;
-		for (const d of data) await this.updateValues(id, d.range, d.values);
+		for (const d of data) this.write(d.range, d.values);
 	}
 
 	async batchUpdate(_id: string, requests: Record<string, unknown>[]) {
+		this.calls.push("batchUpdate");
 		for (const req of requests) {
 			this.requests.push(req);
 			if ("sortRange" in req) {

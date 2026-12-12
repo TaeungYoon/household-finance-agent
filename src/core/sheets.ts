@@ -289,6 +289,41 @@ export function dailyTotalOf(records: LedgerRecord[], day: string): DailyTotal {
 	return periodTotal(records, day, (r) => r.date === day);
 }
 
+/** 기록 탭에서 읽은 칸들 → 기록. 날짜·금액을 읽을 수 없는 줄(부부가 직접 쓴 메모 등)은 건너뜁니다. */
+export function parseRecords(rows: string[][]): LedgerRecord[] {
+	const records: LedgerRecord[] = [];
+	rows.slice(1).forEach((raw, i) => {
+		const row = [...raw, ...Array(LEDGER_COLUMNS.length).fill("")]
+			.slice(0, LEDGER_COLUMNS.length)
+			.map(String);
+		const date = parseDateCell(row[0]);
+		const amount = parseAmountCell(row[5]);
+		if (date == null || amount == null) return;
+		records.push({
+			rowNumber: i + 2,
+			date,
+			payer: row[1],
+			paymentMethod: row[2],
+			merchantItems: row[3],
+			category: row[4],
+			amount,
+			evidence: row[6],
+			enteredAt: row[7],
+			enteredBy: row[8],
+		});
+	});
+	return records;
+}
+
+/** 두 열(분류 → 가계부 분류)의 대응표. 첫 줄은 머리글 */
+export function parseCategoryMap(values: string[][]): Record<string, string> {
+	const map: Record<string, string> = {};
+	for (const [a = "", b = ""] of values.slice(1)) {
+		if (a.trim() && b.trim()) map[a.trim()] = b.trim();
+	}
+	return map;
+}
+
 export class LedgerSheet {
 	constructor(
 		private readonly api: SheetsApi,
@@ -364,11 +399,7 @@ export class LedgerSheet {
 			if (error instanceof SheetError) return {};
 			throw error;
 		}
-		const map: Record<string, string> = {};
-		for (const [a = "", b = ""] of values.slice(1)) {
-			if (a.trim() && b.trim()) map[a.trim()] = b.trim();
-		}
-		return map;
+		return parseCategoryMap(values);
 	}
 
 	/** 한 줄을 추가하고 추가된 줄 번호를 돌려줍니다 (FR-14). */
@@ -385,29 +416,12 @@ export class LedgerSheet {
 
 	/** 기록 탭의 모든 줄. 날짜·금액을 읽을 수 없는 줄(부부가 직접 쓴 메모 등)은 건너뜁니다. */
 	async records(): Promise<LedgerRecord[]> {
-		const rows = await this.api.getValues(this.spreadsheetId, `${quote(this.ledgerTab)}!A:I`);
-		const records: LedgerRecord[] = [];
-		rows.slice(1).forEach((raw, i) => {
-			const row = [...raw, ...Array(LEDGER_COLUMNS.length).fill("")]
-				.slice(0, LEDGER_COLUMNS.length)
-				.map(String);
-			const date = parseDateCell(row[0]);
-			const amount = parseAmountCell(row[5]);
-			if (date == null || amount == null) return;
-			records.push({
-				rowNumber: i + 2,
-				date,
-				payer: row[1],
-				paymentMethod: row[2],
-				merchantItems: row[3],
-				category: row[4],
-				amount,
-				evidence: row[6],
-				enteredAt: row[7],
-				enteredBy: row[8],
-			});
-		});
-		return records;
+		return parseRecords(await this.api.getValues(this.spreadsheetId, this.range));
+	}
+
+	/** 기록 탭 전체 범위 (여러 범위를 한 번에 읽을 때, G3-2) */
+	get range(): string {
+		return `${quote(this.ledgerTab)}!A:I`;
 	}
 
 	/** 그날의 총지출과 결제자별 합계 (FR-15). 취소(음수)도 반영됩니다. */

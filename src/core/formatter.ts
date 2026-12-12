@@ -112,6 +112,11 @@ export function cancelQuestion(
 }
 
 /** 오늘 총지출 (FR-15). 등록된 결제자는 0원이어도 보여 줍니다. */
+/** 기록은 됐는데 시트를 다시 읽지 못했을 때 (합계 대신, G3-2) */
+export function totalUnavailable(why: string): string {
+	return `⚠️ 시트를 다시 읽지 못해서 합계는 못 보여 드려요. ${why}`;
+}
+
 export function dailyTotalText(total: DailyTotal, payers: string[]): string {
 	const names = [...new Set([...payers, ...Object.keys(total.byPayer)])];
 	const detail = names.map((n) => `${n} ${comma(total.byPayer[n] ?? 0)}`).join(" / ");
