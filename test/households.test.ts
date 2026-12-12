@@ -98,6 +98,7 @@ describe("가구 (G2-1)", () => {
 		// 가구가 생기기 전(G2 전)에 저장된 채팅방처럼: 가구 기록만 없앰
 		h.households.households.clear();
 		h.households.chats.clear();
+		delete h.data.inHousehold; // G6-1 표시도 G2 전에는 없었음 (있으면 "지워진 가구"로 봄)
 		const report = await h.agent.weeklyReport(CHAT, h.data);
 		expect(report?.reply.text).toContain("지난주에는 기록된 지출이 없어요");
 		expect(await h.households.byChat(CHAT)).not.toBeNull();

@@ -1,0 +1,4 @@
+# 어느 PC(Windows 포함)에서 받아도 글자 파일의 줄바꿈을 \n으로 둡니다.
+# Windows git의 core.autocrlf 때문에 샘플 문자가 \r\n이 되어 테스트가 실패하고,
+# 내용은 같은데 수정됨으로 보이는 일을 막습니다.
+* text=auto eol=lf

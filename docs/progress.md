@@ -84,7 +84,7 @@ G3~G6 코드는 모두 main에 머지됨(PR #42~#51). **남은 건 집 PC에서 
 | 시험용 `gachi-staging` | G2-2까지 (PR #41) | G3-1~G6 (PR #42~#51) |
 
 **다음 할 일 (순서대로, 집 PC)**
-1. `git checkout main && git pull` → `npm test`. G6에서 넣은 Workers 전용 테스트(`households`·`usage`·`index`·`operatorD1`의 새 D1 테스트)는 Codespace에서 한 번도 못 돌렸음. 새 샘플을 못 찾는 실패가 나면 `node_modules/.vitest-cache`를 지우고 다시.
+1. ✅ (12/12) `git pull` → `npm test` 393개 통과. 처음엔 2개 실패: Windows 줄바꿈(`\r\n`)으로 받은 샘플 때문(→ `.gitattributes`로 `\n` 고정), G6-1 `inHousehold`를 모르던 옛 테스트(→ 테스트 고침). 다른 PC에서 이미 받아 둔 파일이 수정됨으로 보이면 내용 변화가 없는지 확인 후 다시 받기.
 2. 템플릿 시트 만들기 (안내서 6-1, 운영 시트의 **사본**에서 데이터만 지움).
 3. 시험용 비밀값 (확인 후): **`ADMIN_USERS`(필수, G6-3 — 없으면 `/report` 막힘·오류 알림 안 감)**, `TEMPLATE_SHEET_ID`, `OPERATOR_CONTACT`(선택). 명령은 안내서 6·6-1·6-3.
 4. `npm run deploy:staging` (확인 후) → 시험용 봇에서 확인
