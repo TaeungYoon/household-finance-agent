@@ -59,6 +59,10 @@ export class ChatProcessor {
 		private readonly options: {
 			progressEveryMs?: number;
 			log?: (message: string) => void;
+			/** 운영자 오류 알림 (G6-2) */
+			alert?: (kind: string, detail?: string) => Promise<void>;
+			/** 공지를 한 번에 몇 곳씩 보낼지 (G6-2) */
+			outboxBatch?: number;
 		} = {},
 	) {}
 
@@ -136,6 +140,10 @@ export class ChatProcessor {
 			this.options.log?.(
 				`처리 중 오류: ${(error as Error).name}: ${(error as Error).message.slice(0, 200)}`,
 			);
+			await this.options.alert?.(
+				`처리 중 오류 (${(error as Error).name})`,
+				(error as Error).message,
+			);
 			replies = [{ text: "처리하다가 문제가 생겼어요. 잠시 후 다시 보내주세요." }];
 		} finally {
 			if (timer) clearInterval(timer);
@@ -162,6 +170,7 @@ export class ChatProcessor {
 			try {
 				await this.sendWeekly(chatKey);
 			} catch (error) {
+				await this.options.alert?.("주간 보고서 실패", (error as Error).name);
 				this.options.log?.(
 					`주간 보고서 실패: ${(error as Error).name}: ${String((error as Error).message).slice(0, 200)}`,
 				);
@@ -186,6 +195,35 @@ export class ChatProcessor {
 		await this.channel.send(chatKey, report.reply);
 		await this.storage.put(WEEKLY_SENT, report.week);
 		return true;
+	}
+
+	/**
+	 * 공지 보내기 (G6-2, 알람에서 호출). 운영자가 [📢 보내기]를 누른 채팅방에서 몇 곳씩 보냅니다
+	 * (텔레그램은 초당 30건 정도, Cloudflare는 호출 한 번에 하위 요청 50개까지라 나눔).
+	 * 더 보낼 곳이 남았으면 true. 다 보내면 결과를 운영자에게 알림. 실패한 곳(봇을 막음 등)은 세기만 함
+	 */
+	async outboxTick(): Promise<boolean> {
+		const chat = await this.loadChat();
+		const box = chat.outbox;
+		if (!box) return false;
+		const batch = box.chats.slice(box.next, box.next + (this.options.outboxBatch ?? 20));
+		for (const key of batch) {
+			try {
+				await this.channel.send(key, { text: box.text });
+			} catch {
+				box.failed++;
+			}
+			box.next++;
+			await this.storage.put(CHAT, chat); // 도중에 멈춰도 같은 곳에 두 번 보내지 않게
+		}
+		if (box.next < box.chats.length) return true;
+		delete chat.outbox;
+		await this.storage.put(CHAT, chat);
+		this.options.log?.(`공지 보냄: ${box.chats.length - box.failed}곳, 실패 ${box.failed}곳`);
+		await this.channel
+			.send(box.from, { text: fmt.announceDone(box.chats.length - box.failed, box.failed) })
+			.catch(() => undefined);
+		return false;
 	}
 
 	/**

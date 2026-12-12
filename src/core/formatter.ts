@@ -244,7 +244,8 @@ export function helpMore(admin: boolean): string {
 		"• /start 처음 안내 다시 보기",
 		"• /leave 같이장부 그만 쓰기 (만든 분: 가계부 지우기, 멤버: 나가기)",
 	];
-	if (admin) lines.push("", "운영자: /report 사용 보고서, /inbox 받은 의견·문자 형식");
+	if (admin)
+		lines.push("", "운영자: /report 사용 보고서·지표, /inbox 받은 의견·문자 형식, /announce 공지");
 	return lines.join("\n");
 }
 
@@ -377,6 +378,38 @@ export function renamedText(name: string): string {
 export const NAME_INVALID = "이름은 1~12자로, 쉼표(,) 없이 적어 주세요. 예: /name 영희";
 
 export const ADMIN_ONLY = "운영자만 볼 수 있어요.";
+
+// ── 운영자 공지 (G6-2, /announce) ────────────────────────────────
+export const ANNOUNCE_USAGE =
+	"공지할 내용을 명령 뒤에 써 주세요. 예: /announce 오늘 밤 10시에 10분쯤 점검해요\n가구마다 한 곳(단톡방 먼저)으로 가요.";
+export const ANNOUNCE_BUSY = "앞의 공지를 아직 보내고 있어요. 다 보낸 뒤에 다시 해 주세요.";
+export const ANNOUNCE_KEPT = "공지를 보내지 않았어요.";
+
+/** 받는 사람에게 가는 모양 */
+export function announcement(text: string): string {
+	return `📢 같이장부 알림\n\n${text}`;
+}
+
+export function announcePreview(text: string, count: number): string {
+	return `이렇게 ${count}곳(가구마다 한 곳)에 보낼게요.\n\n${announcement(text)}`;
+}
+
+export function announceSendLabel(count: number): string {
+	return `📢 ${count}곳에 보내기`;
+}
+
+export function announceStarted(count: number): string {
+	return count
+		? `📢 ${count}곳에 보내기 시작했어요. 다 보내면 알려 드릴게요.`
+		: "보낼 가구가 없어요.";
+}
+
+export function announceDone(sent: number, failed: number): string {
+	const tail = failed
+		? ` (보내지 못한 곳 ${failed}곳: 봇을 내보냈거나 막은 채팅방일 수 있어요)`
+		: "";
+	return `📢 공지를 ${sent}곳에 보냈어요.${tail}`;
+}
 
 export const ASK_SHEET_URL =
 	"시트 주소를 글로 붙여 넣어 주세요. (https://docs.google.com/spreadsheets/d/…)";

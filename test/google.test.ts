@@ -67,7 +67,10 @@ describe("JWT", () => {
 });
 
 describe("REST 호출", () => {
-	async function setup(respond: (url: string, init: RequestInit) => Response) {
+	async function setup(
+		respond: (url: string, init: RequestInit) => Response,
+		onFailure?: (kind: string) => Promise<void>,
+	) {
 		const { account } = await makeAccount();
 		const calls: { url: string; init: RequestInit }[] = [];
 		let now = 1_700_000_000_000;
@@ -86,6 +89,7 @@ describe("REST 호출", () => {
 			async (ms) => {
 				waits.push(ms);
 			},
+			onFailure,
 		);
 		return { api, calls, waits, advance: (ms: number) => (now += ms) };
 	}
@@ -165,5 +169,19 @@ describe("REST 호출", () => {
 		await expect(api.getValues("ID", "'a'!A1")).rejects.toThrow(SheetError);
 		await expect(api.getValues("ID", "'a'!A1")).rejects.toThrow("1분쯤 뒤에");
 		expect(waits).toHaveLength(RATE_LIMIT_WAITS_MS.length * 2);
+	});
+
+	it("운영자 알림 (G6-2): 한도를 다 기다려도 막힘·구글 서버 오류는 알리고, 공유 안 됨(403)은 안 알림", async () => {
+		const kinds: string[] = [];
+		const onFailure = async (kind: string) => {
+			kinds.push(kind);
+		};
+		const limited = await setup(() => new Response("slow", { status: 429 }), onFailure);
+		await expect(limited.api.getValues("ID", "'a'!A1")).rejects.toThrow(SheetError);
+		const broken = await setup(() => new Response("no", { status: 503 }), onFailure);
+		await expect(broken.api.getValues("ID", "'a'!A1")).rejects.toThrow("503");
+		const denied = await setup(() => new Response("no", { status: 403 }), onFailure);
+		await expect(denied.api.getValues("ID", "'a'!A1")).rejects.toThrow(SheetAccessDenied);
+		expect(kinds).toEqual(["구글 시트 한도 초과 (다시 시도해도 막힘)", "구글 시트 오류 (503)"]);
 	});
 });

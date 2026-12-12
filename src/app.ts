@@ -9,6 +9,9 @@ import { D1QuotaStore } from "./chat/quota.ts";
 import { D1UsageLog } from "./core/usage.ts";
 import type { Env } from "./env.ts";
 import { D1InboxStore } from "./chat/inbox.ts";
+import { D1AlertStore } from "./chat/alerts.ts";
+import { D1FunnelStore } from "./chat/metrics.ts";
+import { Alerts } from "./core/alerts.ts";
 import { TelegramApi, TelegramChannel } from "./telegram.ts";
 
 /** 운영자에게 1:1 알림 (G5-1). 텔레그램 1:1 대화의 채팅방 ID = 사용자 ID */
@@ -38,13 +41,33 @@ function telegramInviteLink(token: string | undefined) {
 	};
 }
 
+/** 운영자 오류 알림 (G6-2). 같은 종류는 1시간에 한 번 (D1 `alerts`) */
+export function buildAlerts(env: Env): Alerts {
+	let admins: string[] = [];
+	try {
+		admins = parseAdmins(env.ADMIN_USERS, parseAllowedUsers(env.ALLOWED_USERS));
+	} catch {
+		// 설정이 잘못됐으면 알릴 사람을 모름 (실행 기록에만 남음)
+	}
+	return new Alerts({
+		store: new D1AlertStore(env.USAGE_DB),
+		notify: telegramNotify(env.TELEGRAM_BOT_TOKEN),
+		admins,
+		log: (message) => console.error(message),
+	});
+}
+
 export async function buildAgent(env: Env): Promise<Agent> {
 	const account = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT);
 	const [llm, textLlm] = await createLlms(env);
 	const allowedUsers = parseAllowedUsers(env.ALLOWED_USERS);
+	const alerts = buildAlerts(env);
+	const alert = (kind: string, detail?: string) => alerts.raise(kind, detail);
 	return new Agent({
 		allowedUsers,
 		admins: parseAdmins(env.ADMIN_USERS, allowedUsers),
+		alert,
+		funnel: new D1FunnelStore(env.USAGE_DB),
 		inviteLink: telegramInviteLink(env.TELEGRAM_BOT_TOKEN),
 		households: new D1HouseholdStore(env.USAGE_DB),
 		timezone: env.TIMEZONE,
@@ -59,7 +82,7 @@ export async function buildAgent(env: Env): Promise<Agent> {
 				chatKeys.map((key) => env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(key)).forget()),
 			);
 		},
-		sheetsApi: new GoogleSheetsApi(account),
+		sheetsApi: new GoogleSheetsApi(account, undefined, undefined, undefined, alert),
 		usage: new D1UsageLog(env.USAGE_DB),
 		quota: new D1QuotaStore(env.USAGE_DB),
 		limits: { total: parseLimit(env.AI_DAILY_LIMIT, "AI_DAILY_LIMIT") },

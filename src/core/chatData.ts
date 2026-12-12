@@ -67,6 +67,24 @@ export interface ChatData {
 	groupMarked?: boolean;
 	/** 가구에 연결된 적이 있음 (G6-1). 그 가구가 지워졌으면 남은 시트 연결로 가구를 다시 만들지 않음 */
 	inHousehold?: boolean;
+	/** 연결된 가구 ID (G6-2 지표용). `link`처럼 처리할 때마다 가구에서 복사 */
+	householdId?: string | null;
+	/** 지표용 무작위 ID (G6-2). 채팅방 ID 대신 "시작" 단계에 씀 */
+	funnelId?: string;
+	/** 운영자가 /announce로 쓴 공지 (G6-2). [📢 보내기]를 기다림 */
+	announceDraft?: { id: string; text: string };
+	/** 보내는 중인 공지 (G6-2). 채팅방 알람이 몇 곳씩 나눠 보냄 */
+	outbox?: Outbox;
+}
+
+/** 보내는 중인 공지: 받을 채팅방들과 다음 차례 */
+export interface Outbox {
+	text: string;
+	chats: string[];
+	next: number;
+	failed: number;
+	/** 다 보낸 뒤 결과를 알릴 채팅방 (운영자) */
+	from: string;
 }
 
 /** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */

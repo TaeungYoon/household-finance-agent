@@ -43,6 +43,8 @@ export interface HouseholdStore {
 	markGroup(chatKey: string): Promise<void>;
 	/** 주간 보고서를 보낼 채팅방 하나: 단톡방 먼저, 그다음 먼저 연결된 채팅방 (G3-2b). 없으면 null */
 	reportChat(householdId: string): Promise<string | null>;
+	/** 모든 가구의 보고서 채팅방 (G6-2 /announce, 가구당 한 곳: 단톡방 먼저) */
+	allReportChats(): Promise<string[]>;
 	/** 가구를 지움: 가구·멤버·채팅방 연결·초대 코드·단톡방 표시 (G6-1 /leave). 연결돼 있던 채팅방들을 돌려줌 */
 	deleteHousehold(householdId: string): Promise<string[]>;
 	/** 멤버 한 명이 가구에서 나감 (G6-1) */
@@ -135,6 +137,12 @@ export class MemoryHouseholdStore implements HouseholdStore {
 	async reportChat(householdId: string) {
 		const chats = [...this.chats].filter(([, h]) => h === householdId).map(([chat]) => chat);
 		return chats.find((chat) => this.groups.has(chat)) ?? chats[0] ?? null;
+	}
+
+	async allReportChats() {
+		const ids = [...new Set(this.chats.values())];
+		const chats = await Promise.all(ids.map((id) => this.reportChat(id)));
+		return chats.filter((chat): chat is string => chat != null);
 	}
 
 	async deleteHousehold(householdId: string) {

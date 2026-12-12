@@ -243,6 +243,21 @@ export class D1HouseholdStore implements HouseholdStore {
 		return row?.chat_key ?? null;
 	}
 
+	async allReportChats() {
+		await this.init();
+		// 가구마다 맨 앞 한 줄: 단톡방 먼저, 그다음 먼저 연결한 채팅방 (reportChat과 같은 순서)
+		const rows = await this.db
+			.prepare(
+				"SELECT c.household_id, c.chat_key FROM household_chats c LEFT JOIN group_chats g ON g.chat_key = c.chat_key " +
+					"ORDER BY c.household_id, (g.chat_key IS NOT NULL) DESC, c.attached_at, c.chat_key",
+			)
+			.all<{ household_id: string; chat_key: string }>();
+		const first = new Map<string, string>();
+		for (const r of rows.results)
+			if (!first.has(r.household_id)) first.set(r.household_id, r.chat_key);
+		return [...first.values()];
+	}
+
 	async deleteHousehold(householdId: string) {
 		await this.init();
 		const chats = await this.db

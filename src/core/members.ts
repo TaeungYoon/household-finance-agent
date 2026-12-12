@@ -76,6 +76,7 @@ export class Membership {
 	/** 가구 → 채팅방 상태. 멤버는 가계부를 만든 사람을 맨 앞에 (출력설정의 `{멤버1}`, G4) */
 	private mirror(h: Household | null, data: ChatData) {
 		data.inHousehold = h != null;
+		data.householdId = h?.id ?? null;
 		data.link = h?.link ?? null;
 		data.members =
 			h && h.owner in h.members
