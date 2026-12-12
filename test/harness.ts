@@ -102,7 +102,14 @@ export class Harness {
 	async say(
 		msg:
 			| string
-			| { text?: string; image?: LLMImage; command?: string; args?: string; userName?: string },
+			| {
+					text?: string;
+					image?: LLMImage;
+					command?: string;
+					args?: string;
+					userName?: string;
+					group?: boolean;
+			  },
 		user = CHEOLSU,
 	): Promise<Reply> {
 		const replies = await this.send(typeof msg === "string" ? { text: msg } : msg, user);

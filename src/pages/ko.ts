@@ -142,7 +142,18 @@ export function terms(contact: string): string {
 }
 
 /** 봇 열기 단계. bot(봇 아이디)을 알면 t.me 링크 버튼, 모르면 검색 안내 */
+/** 베타 기간 안내 (G7): 명단 밖이면 봇이 내 ID를 보여 주고, 그걸 초대한 분께 보냄 */
+const BETA_NOTE = note(
+	"tip",
+	"🧪 베타 기간에는 이렇게 해요",
+	`START를 눌렀는데 <b>"초대받은 분만 쓸 수 있어요"</b>가 오면, 그 아래 <b>내 ID</b>를 ${btn(fmt.COPY_ID_LABEL)} 버튼으로 복사해 초대해 준 분께 보내 주세요. ID를 따로 찾을 필요는 없어요. 명단에 넣었다는 답을 받으면 <code>/start</code>를 다시 보내면 돼요.`,
+);
+
 function openBot(bot?: string): string {
+	return openSteps(bot) + BETA_NOTE;
+}
+
+function openSteps(bot?: string): string {
 	if (!bot)
 		return steps([
 			`운영자에게 받은 봇 링크를 누르거나, 텔레그램 위쪽 검색(🔍)에 봇 아이디를 넣어 ${S} 봇을 찾아요.`,
@@ -284,6 +295,7 @@ ${faq("AI가 잘못 읽으면 어떡하나요?", `확인 카드를 보고 ${btn(
 ${faq("다른 시트로 바꾸고 싶어요", "가계부를 만든 분이 <code>/sheet</code>를 보내고 바꾸기 버튼을 눌러요.")}
 ${faq("내 결제 정보는 어디에 저장되나요?", `기록은 내 구글 시트에만 남아요. 결제 문자 원문은 저장하지 않아요. 자세한 내용은 <a href="/privacy">개인정보 처리방침</a>을 봐 주세요.`)}
 ${faq("그만 쓰고 싶어요", `<code>/leave</code>를 보내요. 가계부를 만든 분은 ${btn(fmt.LEAVE_OWNER_LABEL)}, 멤버는 ${btn(fmt.LEAVE_MEMBER_LABEL)}를 눌러요. 구글 시트와 기록은 그대로 남으니, 시트 공유에서 봇 이메일도 지워 주세요.`)}
+${faq('"초대받은 분만 쓸 수 있어요"라고 나와요', "지금은 시험 운영(베타) 중이라 초대받은 분만 새 가계부를 만들 수 있어요. 봇과의 1:1 대화에 나온 <b>내 ID</b>를 " + btn(fmt.COPY_ID_LABEL) + " 버튼으로 복사해 초대해 준 분(운영자)께 보내 주세요. 명단에 넣으면 /start부터 다시 하면 돼요. 이미 가계부를 쓰는 분과 함께 쓰려면 그분께 <code>/invite</code> 링크를 받으면 돼요.")}
 ${faq("요금이 있나요?", "지금은 시험 운영(베타) 중이라 무료예요. 한국 카드사·은행 문자와 원화 영수증만 읽어요.")}
 </section>
 
