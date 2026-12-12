@@ -121,8 +121,19 @@ npm run deploy:staging   # 시험용 (gachi-staging, 9번)
 
   준비물: 텔레그램 앱, 구글 계정
   ```
-  - 명단은 통째로 바뀌므로 **기존 값 + 새 ID** 전체를 넣습니다(비밀값이라 지금 값은 읽을 수 없으니 처음 넣은 값을 따로 기록해 둠). 빠뜨려도 이미 가구 멤버인 사람은 계속 쓰지만, 새 가계부는 못 만듭니다.
-  - 비밀값을 바꾸면 다시 배포하지 않아도 바로 적용됩니다.
+- **지인 ID를 받은 뒤 명단에 더하기 (순서대로)**
+  1. **기존 값 찾기**: 운영 비밀값은 넣은 뒤 다시 읽을 수 없습니다. PC의 `.dev.vars`에서 `ALLOWED_USERS=` 줄의 `=` 뒤 값 전체를 복사합니다(운영에 넣은 값과 같게 유지함, 5번).
+     - 예: `telegram:111111111=철수,telegram:222222222=영희`
+  2. **새 값 만들기**: 기존 값 끝에 `,` + 지인이 보낸 ID + `=이름`(이름은 선택, 새 가계부의 결제자 이름). 쉼표 앞뒤에 띄어쓰기 없음. 지인이 숫자만 보냈으면 앞에 `telegram:`을 붙입니다.
+     - 예: `telegram:111111111=철수,telegram:222222222=영희,telegram:333333333=민수`
+  3. **운영 Worker에 넣기**: Claude Code 프롬프트 창에서 따옴표 안에 새 값 **전체**를 넣어 실행합니다. `"name": "ALLOWED_USERS"`가 나오면 성공이고, 다시 배포하지 않아도 바로 적용됩니다.
+     ```
+     ! npx cf workers secrets update ALLOWED_USERS --worker gachi --type secret_text --text "새 값 전체"
+     ```
+  4. **확인**: `npx cf workers secrets list --worker gachi`에 `ALLOWED_USERS` 이름이 있는지(값은 안 보임).
+  5. **`.dev.vars`도 새 값으로 바꿔 저장**: 다음 사람을 더할 때 이 줄이 "지금 운영 값"입니다. `.dev.vars`는 커밋되지 않으므로 지인 ID를 적어도 저장소에 올라가지 않습니다.
+  6. **지인에게 알리기**: "등록했어요, 봇에 /start 다시 보내 주세요" → 지인에게 [✨ 새로 만들기]가 있는 첫 인사가 오면 됩니다.
+  - ⚠️ 명단은 **통째로 바뀝니다.** 새 ID만 넣으면 기존 사람이 빠집니다(이미 가구 멤버인 사람은 지금 가계부를 계속 쓰지만, 새 가계부는 못 만듦).
 - 고치기 (확인 후):
   ```powershell
   npx cf workers secrets update ALLOWED_USERS --worker gachi --type secret_text --text "telegram:…=철수,telegram:…=영희"
