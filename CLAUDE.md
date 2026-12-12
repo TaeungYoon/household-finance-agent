@@ -20,7 +20,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `npx vp fmt src test --write` — 포맷(탭 들여쓰기). `npx vp lint src test` — 기존 경고가 있으니 **새 경고만** 확인.
 - `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후). `npm run deploy:staging` — 시험용 Worker `gachi-staging`에 배포(G1, 이것도 확인 후). 공개 서비스 작업은 시험용에서 먼저 확인.
 - `cf` CLI는 프로젝트 devDependency(1.0.0-rc.7)를 `npx cf …`로 사용. 전역 `cf`는 옛 버전이고, PowerShell에서는 `cf.cmd`.
-- 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정·시험용 환경·비용 보호).
+- 운영 문서: `docs/setup-cloudflare.md`(배포·webhook·사용자 추가·실행 기록·출력설정·시험용 환경·비용 보호). 데모 영상 대본: `docs/demo-video.md`(+ `docs/demo/subtitles-ko.srt`), 봇 화면·버튼 이름을 바꾸면 함께 고침.
 
 ## 구조 (메시지 한 건의 흐름)
 1. `src/index.ts` — `POST /telegram/webhook`: 비밀 토큰 확인(`telegram.ts`의 `handleWebhook`, 누가 쓸 수 있는지는 core가 정함) 후 채팅방별 Durable Object(`ChatRoom`)의 `receive()`로 넘기고 **바로 200 응답**. 설정 오류도 5xx로 답하지 않음(텔레그램이 계속 재전송하므로).
