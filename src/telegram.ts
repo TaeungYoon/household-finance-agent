@@ -258,7 +258,7 @@ export class TelegramChannel implements Channel {
 // ── webhook ──────────────────────────────────────────────────────
 /** 봇이 단톡방에 초대됐을 때 (G2-2) */
 export const GROUP_HELLO =
-	"안녕하세요, 같이장부예요 👋\n" +
+	"안녕하세요, 공동가계부예요 👋\n" +
 	"이 방의 모든 메시지를 읽고 결제 문자·영수증을 찾아요. 가계부를 같이 쓰는 사람끼리만 있는 '가계부 전용 방'에서 써 주세요.\n" +
 	"/start 로 가계부를 연결하고, /help 로 쓰는 법을 볼 수 있어요.";
 
@@ -267,6 +267,22 @@ export function botIdOf(token: string): number | undefined {
 	const id = Number(token.split(":")[0]);
 	return Number.isSafeInteger(id) && id > 0 ? id : undefined;
 }
+
+/** 봇 아이디(`…bot`, 초대 링크·사용 안내의 t.me 주소용). 텔레그램에 한 번 물어보고 기억함 */
+let botUsername: Promise<string | undefined> | null = null;
+
+export function botUsernameOf(token: string | undefined): Promise<string | undefined> {
+	if (!token) return Promise.resolve(undefined);
+	botUsername ??= new TelegramApi(token)
+		.getMe()
+		.then((me) => (me.username && /^\w{5,32}$/.test(me.username) ? me.username : undefined))
+		.catch(() => {
+			botUsername = null; // 다음에 다시 시도
+			return undefined;
+		});
+	return botUsername;
+}
+
 export interface WebhookDeps {
 	secret: string | undefined;
 	api: TelegramApi;

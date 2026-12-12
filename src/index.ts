@@ -1,7 +1,7 @@
 /**
  * 같이장부 Worker 입구 (요구사항 v2.0 §9.2).
  * - POST /telegram/webhook: 텔레그램 업데이트 → 비밀 토큰 확인 → 채팅방 Durable Object 줄에 넣고 바로 응답
- * - GET /about, /privacy, /terms: 소개·개인정보 처리방침·이용약관 (G6-1, src/pages.ts)
+ * - GET /guide, /about, /privacy, /terms (영어는 /en/…): 사용 안내·소개·처리방침·약관 (src/pages.ts)
  * - /dev/...: PC 개발 서버 전용 (DEV_ROUTES=on일 때만)
  * - 예약 실행(일요일 0시 UTC = 서울 9시): 등록된 채팅방마다 주간 보고서 (F2), 오래된 하루 한도 숫자 정리 (G3)
  */
@@ -12,8 +12,8 @@ import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
 import { D1QuotaStore } from "./chat/quota.ts";
 import { nowIn } from "./core/dates.ts";
-import { pageResponse } from "./pages.ts";
-import { botIdOf, handleWebhook, TelegramApi } from "./telegram.ts";
+import { isPagePath, pageResponse } from "./pages.ts";
+import { botIdOf, botUsernameOf, handleWebhook, TelegramApi } from "./telegram.ts";
 
 export { ChatRoom };
 
@@ -44,8 +44,9 @@ export default {
 				log: (message) => console.log(message),
 			});
 		}
-		if (request.method === "GET") {
-			const page = pageResponse(url.pathname, env.OPERATOR_CONTACT);
+		if (request.method === "GET" && isPagePath(url.pathname)) {
+			const bot = await botUsernameOf(env.TELEGRAM_BOT_TOKEN); // 사용 안내의 "텔레그램에서 열기" 링크
+			const page = pageResponse(url.pathname, env.OPERATOR_CONTACT, bot);
 			if (page) return page;
 		}
 		if (url.pathname.startsWith("/dev/")) {
@@ -53,7 +54,7 @@ export default {
 			return handleDev(request, env);
 		}
 		const stage = env.STAGE === "staging" ? " (시험용)" : "";
-		return new Response(`같이장부가 동작하고 있어요.${stage}`, {
+		return new Response(`공동가계부가 동작하고 있어요.${stage}`, {
 			headers: { "content-type": "text/plain; charset=utf-8" },
 		});
 	},

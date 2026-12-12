@@ -201,7 +201,7 @@ const daysBetween = (a: string, b: string) =>
 
 export function buildReport(events: UsageEvent[], today: string): string {
 	if (!events.length) return "아직 사용 기록이 없어요. 지출을 기록하면 여기에 쌓여요.";
-	const lines: string[] = ["📊 같이장부 사용 보고서"];
+	const lines: string[] = ["📊 공동가계부 사용 보고서"];
 	const recorded = events.filter((e) => e.outcome === "recorded");
 	const asIs = recorded.filter((e) => e.touched.length === 0);
 

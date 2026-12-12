@@ -44,7 +44,7 @@ export function alertDetail(detail: string): string {
 }
 
 export function alertText(kind: string, detail: string, missed: number): string {
-	const lines = [`🚨 같이장부 오류: ${kind}`];
+	const lines = [`🚨 공동가계부 오류: ${kind}`];
 	if (detail) lines.push(detail);
 	if (missed) lines.push(`(지난 알림 뒤 같은 오류가 ${missed}번 더 있었어요)`);
 	lines.push(

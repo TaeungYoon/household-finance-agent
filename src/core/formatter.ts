@@ -5,6 +5,9 @@ import type { DailyTotal, LedgerRecord } from "./ledger.ts";
 import type { InboxItem } from "./feedback.ts";
 import { type ExpenseDraft, LEDGER_COLUMNS, merchantItemsLabel, paymentLabel } from "./models.ts";
 
+/** 서비스 이름 (사용자에게 보이는 이름). 시트의 표시 글자 '같이장부'(output.ts)와는 다름 */
+export const SERVICE_NAME = "공동가계부";
+
 export const UNKNOWN_MARK = "❓";
 
 export const won = (amount: number) => `${amount.toLocaleString("en-US")}원`;
@@ -112,6 +115,10 @@ export function cancelQuestion(
 	return text;
 }
 
+/** 기록 완료 첫 줄 (FR-14) */
+export const RECORDED = "기록했어요 ✅";
+export const RECORDED_INCOME = "수입 기록했어요 ✅";
+
 /** 오늘 총지출 (FR-15). 등록된 결제자는 0원이어도 보여 줍니다. */
 /** 기록은 됐는데 시트를 다시 읽지 못했을 때 (합계 대신, G3-2) */
 export function totalUnavailable(why: string): string {
@@ -215,7 +222,7 @@ export const UNDO_LABEL = "↩️ 방금 기록 취소";
 export const KOREA_ONLY = "🇰🇷 한국 카드사·은행 문자와 원화 영수증을 읽어요.";
 
 export const WELCOME =
-	"안녕하세요, 같이장부예요 👋\n" +
+	"안녕하세요, 공동가계부예요 👋\n" +
 	"결제 문자·영수증을 보내면 확인한 뒤 구글 시트 가계부에 적어 드려요.\n" +
 	`${KOREA_ONLY}\n\n` +
 	"가계부를 새로 만들까요, 쓰던 구글 시트 가계부를 쓸까요?";
@@ -223,7 +230,7 @@ export const WELCOME =
 // ── 도움말 (G5-2) ──────────────────────────────────────────────
 /** /help: 자주 쓰는 것만. 고급 명령은 [⚙️ 더 보기] */
 export const HELP =
-	"📒 같이장부 쓰는 법\n" +
+	"📒 공동가계부 쓰는 법\n" +
 	"• 카드 결제 문자를 붙여 넣거나 영수증 사진을 보내면 → 확인 카드 → [✅ 기록]\n" +
 	'• 입금 문자나 "월급 380만원 들어왔어" → 수입으로 기록\n' +
 	"• 잘못 기록했으면 바로 [↩️ 방금 기록 취소], 지난 기록은 /delete\n" +
@@ -244,7 +251,7 @@ export function helpMore(admin: boolean): string {
 		"• /name 새이름 — 내 이름(결제자) 바꾸기",
 		"• /sync 시트의 '출력설정' 탭대로 가계부 탭 다시 쓰기 (달마다 정리되는 가계부를 쓸 때)",
 		"• /start 처음 안내 다시 보기",
-		"• /leave 같이장부 그만 쓰기 (만든 분: 가계부 지우기, 멤버: 나가기)",
+		"• /leave 공동가계부 그만 쓰기 (만든 분: 가계부 지우기, 멤버: 나가기)",
 	];
 	if (admin)
 		lines.push("", "운영자: /report 사용 보고서·지표, /inbox 받은 의견·문자 형식, /announce 공지");
@@ -288,7 +295,7 @@ export const SHEET_TAKEN =
 // ── 가구·멤버 (G2-2) ──────────────────────────────────────────────
 /** 베타 명단에 없는 사람이 새 가계부를 만들려 할 때 */
 export const BETA_CLOSED =
-	"지금은 초대받은 분만 같이장부를 쓸 수 있어요 🙏\n가계부를 쓰고 있는 분께 초대 링크(/invite)를 받아 주세요.";
+	"지금은 초대받은 분만 공동가계부를 쓸 수 있어요 🙏\n가계부를 쓰고 있는 분께 초대 링크(/invite)를 받아 주세요.";
 
 /** 가계부를 만든 사람만 할 수 있는 일 */
 export const CHOOSE_HOUSEHOLD = "이 채팅방에서 어떤 가계부를 쓸까요?";
@@ -306,8 +313,8 @@ export function leaveOwnerQuestion(otherMembers: string[]): string {
 		? `\n• ${otherMembers.join(", ")}님도 더 이상 이 가계부를 쓸 수 없어요`
 		: "";
 	return (
-		"같이장부에서 이 가계부를 지울까요?\n" +
-		"• 같이장부에 저장된 연결·멤버·초대, 이 가계부의 채팅방들에 남은 확인 대기 카드를 지워요" +
+		"공동가계부에서 이 가계부를 지울까요?\n" +
+		"• 공동가계부에 저장된 연결·멤버·초대, 이 가계부의 채팅방들에 남은 확인 대기 카드를 지워요" +
 		others +
 		"\n• 사용 기록은 채팅방을 알 수 없게 바꾸고 숫자만 남겨요" +
 		"\n• 구글 시트와 그 안의 기록은 지우지 않아요 (내 시트라서 그대로 남아요)"
@@ -329,8 +336,8 @@ export const NOTHING_TO_LEAVE = "이 채팅방에 연결된 가계부가 없어�
 /** 가구를 지운 뒤: 시트 공유는 직접 끊도록 안내 (봇은 시트 공유를 바꿀 수 없음) */
 export function householdDeletedText(serviceEmail: string): string {
 	return (
-		"같이장부에서 가계부를 지웠어요 🗑\n\n" +
-		"마지막으로 구글 시트의 [공유]에서 아래 이메일을 지워 주세요. 그러면 같이장부가 시트를 더 열 수 없어요.\n" +
+		"공동가계부에서 가계부를 지웠어요 🗑\n\n" +
+		"마지막으로 구글 시트의 [공유]에서 아래 이메일을 지워 주세요. 그러면 공동가계부가 시트를 더 열 수 없어요.\n" +
 		`   ${serviceEmail}\n\n` +
 		"다시 쓰고 싶으면 언제든 /start 를 보내 주세요."
 	);
@@ -389,7 +396,7 @@ export const ANNOUNCE_KEPT = "공지를 보내지 않았어요.";
 
 /** 받는 사람에게 가는 모양 */
 export function announcement(text: string): string {
-	return `📢 같이장부 알림\n\n${text}`;
+	return `📢 공동가계부 알림\n\n${text}`;
 }
 
 export function announcePreview(text: string, count: number): string {
@@ -475,7 +482,7 @@ export const NOT_EXPENSE =
 	"지출 내역이 아닌 것 같아요. 결제·입금 문자나 영수증 사진, 또는 '월급 380만원 들어왔어'처럼 보내주세요 🙂";
 // ── 비용 보호 (G3) ─────────────────────────────────────────────
 export const PAUSED =
-	"지금 같이장부가 잠시 쉬고 있어요 🙏 곧 다시 열게요. (확인을 기다리는 내역의 버튼은 그대로 쓸 수 있어요)";
+	"지금 공동가계부가 잠시 쉬고 있어요 🙏 곧 다시 열게요. (확인을 기다리는 내역의 버튼은 그대로 쓸 수 있어요)";
 export const SERVICE_BUSY =
 	"오늘은 쓰는 분이 많아 더 처리하지 못해요 🙏 내일 다시 보내 주세요. (확인을 기다리는 내역의 버튼은 그대로 쓸 수 있어요)";
 export function dailyLimitText(kind: "photo" | "text", limit: number): string {
