@@ -245,7 +245,7 @@ describe("운영자 지정·입력 제한 (G6-3)", () => {
 	it("운영자는 ADMIN_USERS만 (베타 명단으로 대신하지 않음)", () => {
 		expect(parseAdmins("telegram:1, telegram:2=이름")).toEqual(["telegram:1", "telegram:2"]);
 		expect(parseAdmins(undefined)).toEqual([]);
-		expect(() => parseAdmins("철수")).toThrow("ADMIN_USERS");
+		expect(parseAdmins("철수")).toEqual([]); // 잘못된 항목은 빼고 씀 (test/config.test.ts)
 	});
 
 	it("1,000자 넘는 글은 AI에 보내지 않고 안내", async () => {

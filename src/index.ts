@@ -7,7 +7,7 @@
  */
 import { ChatRoom } from "./chat/ChatRoom.ts";
 import type { QueuedMessage } from "./chat/processor.ts";
-import { ConfigError, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
+import { ConfigError, parseLimit } from "./config.ts";
 import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
 import { D1QuotaStore } from "./chat/quota.ts";
@@ -23,9 +23,8 @@ export default {
 		if (request.method === "POST" && url.pathname === "/telegram/webhook") {
 			if (!env.TELEGRAM_BOT_TOKEN) return new Response("not configured", { status: 503 });
 			try {
-				// 설정 확인만 (누가 쓸 수 있는지는 채팅방에서 정함, G2-2)
-				parseAdmins(env.ADMIN_USERS);
-				parseAllowedUsers(env.ALLOWED_USERS);
+				// 설정 확인만 (누가 쓸 수 있는지는 채팅방에서 정함, G2-2).
+				// 사용자 명단은 잘못된 항목을 빼고 쓰므로 여기서 막지 않음 (문제는 채팅방 처리 때 운영자에게 알림)
 				parseLimit(env.AI_DAILY_LIMIT, "AI_DAILY_LIMIT");
 			} catch (error) {
 				if (!(error instanceof ConfigError)) throw error;

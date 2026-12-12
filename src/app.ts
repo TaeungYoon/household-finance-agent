@@ -33,12 +33,8 @@ function telegramInviteLink(token: string | undefined) {
 
 /** 운영자 오류 알림 (G6-2). 같은 종류는 1시간에 한 번 (D1 `alerts`) */
 export function buildAlerts(env: Env): Alerts {
-	let admins: string[] = [];
-	try {
-		admins = parseAdmins(env.ADMIN_USERS);
-	} catch {
-		// 설정이 잘못됐으면 알릴 사람을 모름 (실행 기록에만 남음)
-	}
+	// 잘못된 항목은 빼고 읽음. 운영자를 하나도 못 읽으면 알릴 사람이 없음 (실행 기록에만 남음)
+	const admins = parseAdmins(env.ADMIN_USERS);
 	return new Alerts({
 		store: new D1AlertStore(env.USAGE_DB),
 		notify: telegramNotify(env.TELEGRAM_BOT_TOKEN),
@@ -50,12 +46,17 @@ export function buildAlerts(env: Env): Alerts {
 export async function buildAgent(env: Env): Promise<Agent> {
 	const account = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT);
 	const [llm, textLlm] = await createLlms(env);
-	const allowedUsers = parseAllowedUsers(env.ALLOWED_USERS);
+	// 사용자 명단의 문제는 봇을 멈추지 않고 운영자에게 알림 (같은 종류는 1시간에 한 번, 숫자는 0으로 가려짐)
+	const problems: string[] = [];
+	const warn = (message: string) => problems.push(message);
+	const allowedUsers = parseAllowedUsers(env.ALLOWED_USERS, warn);
+	const admins = parseAdmins(env.ADMIN_USERS, warn);
 	const alerts = buildAlerts(env);
 	const alert = (kind: string, detail?: string) => alerts.raise(kind, detail);
+	if (problems.length) await alert("비밀값 설정 확인", problems.join(" / "));
 	return new Agent({
 		allowedUsers,
-		admins: parseAdmins(env.ADMIN_USERS),
+		admins,
 		alert,
 		funnel: new D1FunnelStore(env.USAGE_DB),
 		inviteLink: telegramInviteLink(env.TELEGRAM_BOT_TOKEN),
