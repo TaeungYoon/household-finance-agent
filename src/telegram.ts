@@ -109,6 +109,7 @@ const COMMANDS = new Set([
 	"name",
 	"feedback",
 	"inbox",
+	"help",
 ]);
 
 const isGroup = (chat: TgMessage["chat"]) => chat.type === "group" || chat.type === "supergroup";
@@ -257,7 +258,7 @@ export class TelegramChannel implements Channel {
 export const GROUP_HELLO =
 	"안녕하세요, 같이장부예요 👋\n" +
 	"이 방의 모든 메시지를 읽고 결제 문자·영수증을 찾아요. 가계부를 같이 쓰는 사람끼리만 있는 '가계부 전용 방'에서 써 주세요.\n" +
-	"/start 로 가계부를 연결할 수 있어요.";
+	"/start 로 가계부를 연결하고, /help 로 쓰는 법을 볼 수 있어요.";
 
 /** 봇 토큰(`123456:ABC…`)의 앞부분 = 봇의 사용자 ID */
 export function botIdOf(token: string): number | undefined {

@@ -20,7 +20,7 @@ export interface IncomingMessage {
 	text?: string;
 	image?: LLMImage;
 	action?: string; // 선택지를 눌렀을 때
-	command?: string; // "start", "sheet", "report", "sync", "delete", "weekly", "invite", "name", "feedback", "inbox" (텔레그램 /start → "start")
+	command?: string; // "start", "sheet", "report", "sync", "delete", "weekly", "invite", "name", "feedback", "inbox", "help" (텔레그램 /start → "start")
 	/** 명령 뒤의 글자 (예: /name 영희 → "영희", 초대 링크의 /start join_코드 → "join_코드") */
 	args?: string;
 }

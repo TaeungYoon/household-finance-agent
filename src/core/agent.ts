@@ -214,6 +214,10 @@ export class Agent {
 			return [
 				this.deps.admins.includes(msg.userKey) ? await this.report() : { text: fmt.ADMIN_ONLY },
 			];
+		// 도움말 (G5-2): 가계부 연결 전에도 됨
+		if (msg.command === "help")
+			return [{ text: fmt.HELP, choices: [{ label: fmt.HELP_MORE_LABEL, action: "help:more" }] }];
+		if (kind === "help") return [{ text: fmt.helpMore(this.deps.admins.includes(msg.userKey)) }];
 		// 운영자에게 보내기 (G5-1): 가계부 연결 전에도 됨
 		if (msg.command && msg.command !== "feedback") data.awaitingFeedback = false;
 		if (msg.command === "inbox") return [await this.feedback.list(msg.userKey)];

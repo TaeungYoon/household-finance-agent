@@ -70,10 +70,28 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 		expect(await h.send({ action: "onboard:new" }, STRANGER)).toEqual([]);
 		expect(h.usage.events).toEqual([]);
 	});
+	it("/help: 연결 전에도, 고급 명령은 [⚙️ 더 보기], 운영자 명령은 운영자에게만 (G5-2)", async () => {
+		const h = await Harness.create();
+		const help = await h.say({ command: "help" });
+		expect(help.text).toContain("📒 같이장부 쓰는 법");
+		expect(help.text).toContain("한국 카드사·은행 문자");
+		expect(help.text).not.toContain("/sync");
+		const more = await h.press(help, "⚙️");
+		expect(more.text).toContain("/sync");
+		expect(more.text).toContain("/report"); // 철수는 운영자
+		await h.link();
+		const other = await h.press(await h.say({ command: "help" }, YEONGHUI), "⚙️", YEONGHUI);
+		expect(other.text).toContain("/sheet");
+		expect(other.text).not.toContain("/report");
+	});
+	it("첫 인사에 한국 전용 안내 (G5-2)", async () => {
+		const h = await Harness.create();
+		expect((await h.say({ command: "start" })).text).toContain("원화 영수증");
+	});
 	it("시트가 없으면 첫 메시지에 온보딩", async () => {
 		const h = await Harness.create();
 		const reply = await h.say("안녕");
-		expect(reply.text).toContain("가계부가 있나요");
+		expect(reply.text).toContain("새로 만들까요");
 		expect(reply.choices!.map((c) => c.action)).toEqual(["onboard:new", "onboard:have"]);
 	});
 	it("새 가계부: 템플릿 작성, 기존 탭 보존, 연결 저장", async () => {
@@ -626,7 +644,7 @@ describe("기록 삭제 (F1)", () => {
 	});
 	it("시트가 연결되지 않았으면 /delete는 온보딩", async () => {
 		const h = await Harness.create();
-		expect((await h.say({ command: "delete" })).text).toContain("구글 시트 가계부가 있나요");
+		expect((await h.say({ command: "delete" })).text).toContain("새로 만들까요");
 	});
 });
 
@@ -659,6 +677,6 @@ describe("주간 보고서 (F2)", () => {
 		const h = await linked();
 		expect((await h.say({ command: "weekly" })).text).toContain("지난주에는 기록된 지출이 없어요");
 		const fresh = await Harness.create();
-		expect((await fresh.say({ command: "weekly" })).text).toContain("구글 시트 가계부가 있나요");
+		expect((await fresh.say({ command: "weekly" })).text).toContain("새로 만들까요");
 	});
 });
