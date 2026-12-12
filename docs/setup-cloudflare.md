@@ -254,7 +254,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
   ```
   메뉴에서 뺀 `/sheet`·`/name`·`/sync`·`/leave`(G6-1)와 운영자 명령 `/report`·`/inbox`는 그대로 동작합니다(입력하면 됨). `/help` → [⚙️ 더 보기]에 나오고, 운영자 명령은 운영자에게만 보입니다.
 - **봇 이름**: 사용자에게 보이는 이름은 "공동가계부"입니다(코드의 `fmt.SERVICE_NAME`). 텔레그램에 보이는 봇 표시 이름은 BotFather `/setname`으로 바꿉니다(봇 아이디 `@…bot`은 바뀌지 않음). 시트의 표시 글자 `같이장부`는 기존 가계부가 쓰므로 바꾸지 않습니다.
-- **BotFather 소개 글 (G6-3)**: 운영 배포 뒤 바꿉니다. `<하위 도메인>`은 맨 위 배포 주소의 것(시험용 봇에는 `gachi-staging` 주소).
+- **BotFather 소개 글 (G6-3)**: 운영 배포 뒤 바꿉니다(12/13 운영 봇에 넣음, 이름은 `/setname` 공동가계부). `<하위 도메인>`은 맨 위 배포 주소의 것(시험용 봇에는 `gachi-staging` 주소).
   - `/setabouttext` (봇 프로필에 보이는 짧은 글, 120자까지):
     ```
     카드 결제 문자·영수증 사진을 보내면 확인 후 내 구글 시트 가계부에 적어 주는 봇이에요. 한국 전용 베타.
@@ -266,7 +266,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
     • [✅ 기록]을 누르면 내 구글 시트 가계부에 적어요
     • 단톡방에 넣으면 같이 기록하고, 일요일 아침에 주간 요약이 와요
     한국 카드사·은행 문자와 원화 영수증을 읽어요. 지금은 무료 베타예요.
-    사용 안내: https://gachi.<하위 도메인>.workers.dev/guide
+    빠른 시작: https://gachi.<하위 도메인>.workers.dev/quickstart
     개인정보 처리방침: https://gachi.<하위 도메인>.workers.dev/privacy
     ```
   - BotFather의 봇 설정에 개인정보 처리방침 주소를 넣는 메뉴가 있으면 같은 `/privacy` 주소를 넣습니다.
