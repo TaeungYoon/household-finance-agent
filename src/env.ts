@@ -28,4 +28,6 @@ export interface Env {
 	TEMPLATE_SHEET_ID?: string;
 	/** 운영자 연락처 (G6-1, 비밀값). 소개·개인정보 처리방침·이용약관 페이지에 보임. 비우면 /feedback 안내 */
 	OPERATOR_CONTACT?: string;
+	/** 이 Worker의 공개 주소 (비밀값). 있으면 봇이 사용 안내(/guide) 버튼을 붙임. 비우면 버튼 없음 */
+	PUBLIC_URL?: string;
 }

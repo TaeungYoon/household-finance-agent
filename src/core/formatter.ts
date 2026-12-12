@@ -233,6 +233,8 @@ export const HELP =
 	KOREA_ONLY;
 
 export const HELP_MORE_LABEL = "⚙️ 더 보기";
+/** 사용 안내 페이지(/guide) 링크 버튼 */
+export const GUIDE_LABEL = "📖 사용 안내";
 
 /** [⚙️ 더 보기]: 메뉴에 없는 명령 (admin이면 운영자 명령도) */
 export function helpMore(admin: boolean): string {

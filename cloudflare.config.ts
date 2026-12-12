@@ -59,6 +59,9 @@ export default defineConfig(({ mode }) => {
 				// 공개 준비 (G6-1): 소개·개인정보 처리방침·이용약관 페이지의 운영자 연락처(이메일 등).
 				// 개인 정보라 저장소에 넣지 않고 비밀값으로 둠. 비우면 "봇에서 /feedback" 안내
 				OPERATOR_CONTACT: bindings.secret(),
+				// 사용 안내 (/guide): 이 Worker의 공개 주소(https://…). 봇이 /help·첫 인사에 [📖 사용 안내] 버튼을 붙임.
+				// 공개 저장소라 주소를 코드에 넣지 않고 비밀값으로 둠. 비우면(공백 한 칸) 버튼 없음
+				PUBLIC_URL: bindings.secret(),
 			},
 		},
 	};
