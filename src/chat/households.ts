@@ -242,4 +242,39 @@ export class D1HouseholdStore implements HouseholdStore {
 			.first<{ chat_key: string }>();
 		return row?.chat_key ?? null;
 	}
+
+	async deleteHousehold(householdId: string) {
+		await this.init();
+		const chats = await this.db
+			.prepare("SELECT chat_key FROM household_chats WHERE household_id = ?")
+			.bind(householdId)
+			.all<{ chat_key: string }>();
+		const keys = chats.results.map((r) => r.chat_key);
+		await this.db.batch([
+			...keys.map((chat) =>
+				this.db.prepare("DELETE FROM group_chats WHERE chat_key = ?").bind(chat),
+			),
+			this.db.prepare("DELETE FROM household_chats WHERE household_id = ?").bind(householdId),
+			this.db.prepare("DELETE FROM household_members WHERE household_id = ?").bind(householdId),
+			this.db.prepare("DELETE FROM household_invites WHERE household_id = ?").bind(householdId),
+			this.db.prepare("DELETE FROM households WHERE id = ?").bind(householdId),
+		]);
+		return keys;
+	}
+
+	async removeMember(householdId: string, userKey: string) {
+		await this.init();
+		await this.db
+			.prepare("DELETE FROM household_members WHERE household_id = ? AND user_key = ?")
+			.bind(householdId, userKey)
+			.run();
+	}
+
+	async detachChat(chatKey: string) {
+		await this.init();
+		await this.db.batch([
+			this.db.prepare("DELETE FROM household_chats WHERE chat_key = ?").bind(chatKey),
+			this.db.prepare("DELETE FROM group_chats WHERE chat_key = ?").bind(chatKey),
+		]);
+	}
 }

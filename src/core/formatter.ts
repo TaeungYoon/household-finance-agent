@@ -242,6 +242,7 @@ export function helpMore(admin: boolean): string {
 		"• /name 새이름 — 내 이름(결제자) 바꾸기",
 		"• /sync 시트의 '출력설정' 탭대로 가계부 탭 다시 쓰기 (달마다 정리되는 가계부를 쓸 때)",
 		"• /start 처음 안내 다시 보기",
+		"• /leave 같이장부 그만 쓰기 (만든 분: 가계부 지우기, 멤버: 나가기)",
 	];
 	if (admin) lines.push("", "운영자: /report 사용 보고서, /inbox 받은 의견·문자 형식");
 	return lines.join("\n");
@@ -290,6 +291,51 @@ export const BETA_CLOSED =
 export const CHOOSE_HOUSEHOLD = "이 채팅방에서 어떤 가계부를 쓸까요?";
 
 export const OWNER_ONLY = "가계부를 만든 분만 할 수 있어요.";
+
+// ── 그만 쓰기 (G6-1, /leave) ───────────────────────────────────
+export const LEAVE_OWNER_LABEL = "🗑 가계부 지우기";
+export const LEAVE_MEMBER_LABEL = "👋 나가기";
+export const LEAVE_KEEP_LABEL = "그만두기";
+
+/** 가계부를 만든 분의 /leave: 가구 전체를 지움 */
+export function leaveOwnerQuestion(otherMembers: string[]): string {
+	const others = otherMembers.length
+		? `\n• ${otherMembers.join(", ")}님도 더 이상 이 가계부를 쓸 수 없어요`
+		: "";
+	return (
+		"같이장부에서 이 가계부를 지울까요?\n" +
+		"• 같이장부에 저장된 연결·멤버·초대, 이 가계부의 채팅방들에 남은 확인 대기 카드를 지워요" +
+		others +
+		"\n• 사용 기록은 채팅방을 알 수 없게 바꾸고 숫자만 남겨요" +
+		"\n• 구글 시트와 그 안의 기록은 지우지 않아요 (내 시트라서 그대로 남아요)"
+	);
+}
+
+/** 멤버의 /leave: 나만 빠짐 */
+export function leaveMemberQuestion(ownerName: string): string {
+	return (
+		`${ownerName}님의 가계부에서 나갈까요?\n` +
+		"• 이 가계부에 더 기록할 수 없고, 다시 쓰려면 초대를 받아야 해요\n" +
+		"• 이미 시트에 적힌 기록은 그대로 남아요"
+	);
+}
+
+export const LEAVE_KEPT = "그대로 둘게요 🙂";
+export const NOTHING_TO_LEAVE = "이 채팅방에 연결된 가계부가 없어요.";
+
+/** 가구를 지운 뒤: 시트 공유는 직접 끊도록 안내 (봇은 시트 공유를 바꿀 수 없음) */
+export function householdDeletedText(serviceEmail: string): string {
+	return (
+		"같이장부에서 가계부를 지웠어요 🗑\n\n" +
+		"마지막으로 구글 시트의 [공유]에서 아래 이메일을 지워 주세요. 그러면 같이장부가 시트를 더 열 수 없어요.\n" +
+		`   ${serviceEmail}\n\n` +
+		"다시 쓰고 싶으면 언제든 /start 를 보내 주세요."
+	);
+}
+
+export function leftText(ownerName: string): string {
+	return `${ownerName}님의 가계부에서 나갔어요 👋\n다시 같이 쓰려면 ${ownerName}님께 초대 링크(/invite)를 받아 주세요.`;
+}
 
 export function useHouseholdLabel(ownerName: string): string {
 	return `🏠 ${ownerName}님의 가계부를 여기서 쓰기`;

@@ -110,6 +110,7 @@ const COMMANDS = new Set([
 	"feedback",
 	"inbox",
 	"help",
+	"leave",
 ]);
 
 const isGroup = (chat: TgMessage["chat"]) => chat.type === "group" || chat.type === "supergroup";

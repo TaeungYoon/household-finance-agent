@@ -65,6 +65,8 @@ export interface ChatData {
 	closedNoticeSent?: boolean;
 	/** 가구 저장소에 단톡방이라고 기록함 (주간 보고서 보낼 곳, G3-2b) */
 	groupMarked?: boolean;
+	/** 가구에 연결된 적이 있음 (G6-1). 그 가구가 지워졌으면 남은 시트 연결로 가구를 다시 만들지 않음 */
+	inHousehold?: boolean;
 }
 
 /** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */
@@ -92,6 +94,12 @@ export function migrateChat(stored: Partial<ChatData> | undefined): ChatData {
 	data.removals ??= {};
 	data.version = CHAT_VERSION;
 	return data;
+}
+
+/** 채팅방 상태를 처음처럼 비웁니다 (G6-1 /leave). 확인 대기 초안·삭제 버튼의 결제 내용도 지워짐 */
+export function resetChat(data: ChatData): void {
+	for (const key of Object.keys(data)) delete (data as unknown as Record<string, unknown>)[key];
+	Object.assign(data, emptyChat());
 }
 
 /** 삭제 후보를 오래 남겨 두지 않음 (버튼이 쌓이지 않게) */

@@ -54,6 +54,11 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		commentLlm: textLlm,
 		inbox: new D1InboxStore(env.USAGE_DB),
 		notify: telegramNotify(env.TELEGRAM_BOT_TOKEN),
+		forgetChats: async (chatKeys) => {
+			await Promise.all(
+				chatKeys.map((key) => env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(key)).forget()),
+			);
+		},
 		sheetsApi: new GoogleSheetsApi(account),
 		usage: new D1UsageLog(env.USAGE_DB),
 		quota: new D1QuotaStore(env.USAGE_DB),

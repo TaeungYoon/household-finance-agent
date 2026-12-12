@@ -8,8 +8,9 @@
  * - 이미 멤버인 가구는 다른 채팅방에서 버튼 하나로 같이 쓰기
  * - 새 가계부는 베타 명단(ALLOWED_USERS)의 사람만 만들 수 있음 (비어 있으면 누구나)
  * - /name: 결제자 이름 바꾸기 (가구 안에서 겹치지 않게)
+ * - /leave (G6-1): 가계부를 만든 사람은 가구 전체를 지우고, 멤버는 나만 빠짐. 둘 다 한 번 더 확인
  */
-import type { ChatData } from "./chatData.ts";
+import { type ChatData, resetChat } from "./chatData.ts";
 import * as fmt from "./formatter.ts";
 import { type Household, type HouseholdStore, uniqueName } from "./households.ts";
 import type { IncomingMessage, Reply } from "./types.ts";
@@ -61,7 +62,8 @@ export class Membership {
 	 */
 	async resolve(chatKey: string, data: ChatData, userKey?: string): Promise<Household | null> {
 		let h = await this.store.byChat(chatKey);
-		if (!h && data.link) {
+		// 가구가 지워진 채팅방(G6-1)은 남은 시트 연결로 가구를 다시 만들지 않고 연결을 비움
+		if (!h && data.link && !data.inHousehold) {
 			h = await this.store.bySheet(data.link.sheetId);
 			if (!h) h = await this.adopt(data, userKey);
 			await this.store.attachChat(h.id, chatKey);
@@ -73,6 +75,7 @@ export class Membership {
 
 	/** 가구 → 채팅방 상태. 멤버는 가계부를 만든 사람을 맨 앞에 (출력설정의 `{멤버1}`, G4) */
 	private mirror(h: Household | null, data: ChatData) {
+		data.inHousehold = h != null;
 		data.link = h?.link ?? null;
 		data.members =
 			h && h.owner in h.members
@@ -226,5 +229,54 @@ export class Membership {
 		h.members[msg.userKey] = name;
 		this.mirror(h, data);
 		return { text: fmt.renamedText(name) };
+	}
+
+	// ── 그만 쓰기 (G6-1) ────────────────────────────────────────
+	/**
+	 * /leave: 만든 사람이면 [🗑 가계부 지우기](leave:가구), 멤버면 [👋 나가기](quit:가구)를 한 번 더 확인.
+	 * 단톡방에서 남의 버튼을 눌러도 뜻이 바뀌지 않게 버튼을 나눔
+	 */
+	leaveQuestion(msg: IncomingMessage, h: Household): Reply {
+		const owner = msg.userKey === h.owner;
+		const others = Object.entries(h.members)
+			.filter(([key]) => key !== h.owner)
+			.map(([, name]) => name);
+		return {
+			text: owner ? fmt.leaveOwnerQuestion(others) : fmt.leaveMemberQuestion(ownerName(h)),
+			choices: [
+				{
+					label: owner ? fmt.LEAVE_OWNER_LABEL : fmt.LEAVE_MEMBER_LABEL,
+					action: `${owner ? "leave" : "quit"}:${h.id}`,
+				},
+				{ label: fmt.LEAVE_KEEP_LABEL, action: "leave:no" },
+			],
+		};
+	}
+
+	/**
+	 * [가계부 지우기]/[나가기]: 만든 사람이면 가구를 지우고 그 가구의 채팅방 키들을 돌려줌.
+	 * 멤버면 가구에서 빠지고, 1:1 대화면 이 채팅방도 가구에서 뗌 (단톡방은 다른 멤버가 계속 씀).
+	 * 어느 쪽이든 이 채팅방 상태는 처음처럼 비움 (단톡방의 멤버는 연결만 다시 복사)
+	 */
+	async leave(msg: IncomingMessage, h: Household, data: ChatData): Promise<string[]> {
+		if (msg.userKey === h.owner) {
+			const chats = await this.store.deleteHousehold(h.id);
+			resetChat(data);
+			return chats;
+		}
+		await this.store.removeMember(h.id, msg.userKey);
+		delete h.members[msg.userKey];
+		if (msg.group) this.mirror(h, data);
+		else {
+			await this.store.detachChat(msg.chatKey);
+			resetChat(data);
+		}
+		return [];
+	}
+
+	/** 멤버가 아닌 사람의 1:1 대화(나간 멤버): 가구에서 떼고 처음 상태로 */
+	async detachStranger(msg: IncomingMessage, data: ChatData): Promise<void> {
+		await this.store.detachChat(msg.chatKey);
+		resetChat(data);
 	}
 }

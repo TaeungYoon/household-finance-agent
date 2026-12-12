@@ -36,7 +36,12 @@ export interface UsageEvent {
 export interface UsageLog {
 	write(event: UsageEvent): Promise<void>;
 	read(since?: string): Promise<UsageEvent[]>;
+	/** 가구를 지울 때 (G6-1): 이 채팅방들의 기록에서 채팅방 ID만 지움 (통계 숫자는 남음) */
+	forget(chats: string[]): Promise<void>;
 }
+
+/** 지운 채팅방의 사용 기록에 남는 채팅방 값 */
+export const FORGOTTEN_CHAT = "지움";
 
 export function finishedEvent(
 	chat: string,
@@ -69,6 +74,9 @@ export class MemoryUsageLog implements UsageLog {
 	}
 	async read(since?: string) {
 		return this.events.filter((e) => !since || e.at.slice(0, 10) >= since);
+	}
+	async forget(chats: string[]) {
+		for (const e of this.events) if (chats.includes(e.chat)) e.chat = FORGOTTEN_CHAT;
 	}
 }
 
@@ -134,6 +142,18 @@ export class D1UsageLog implements UsageLog {
 			inputTokens: r.input_tokens == null ? undefined : Number(r.input_tokens),
 			outputTokens: r.output_tokens == null ? undefined : Number(r.output_tokens),
 		}));
+	}
+
+	async forget(chats: string[]) {
+		if (!chats.length) return;
+		await this.init();
+		await this.db.batch(
+			chats.map((chat) =>
+				this.db
+					.prepare("UPDATE usage_events SET chat = ? WHERE chat = ?")
+					.bind(FORGOTTEN_CHAT, chat),
+			),
+		);
 	}
 }
 

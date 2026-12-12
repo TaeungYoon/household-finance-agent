@@ -1,7 +1,7 @@
 /** 사용 기록: D1 저장(PC에서 흉내 낸 D1)과 보고서 */
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
-import { buildReport, D1UsageLog, type UsageEvent } from "../src/core/usage.ts";
+import { buildReport, D1UsageLog, FORGOTTEN_CHAT, type UsageEvent } from "../src/core/usage.ts";
 
 const event = (at: string, o: Partial<UsageEvent> = {}): UsageEvent => ({
 	at,
@@ -34,6 +34,18 @@ describe("D1 사용 기록", () => {
 			["2026-12-05T10:00", "not_expense", [], undefined],
 		]);
 		expect((await log.read("2026-12-03")).map((e) => e.outcome)).toEqual(["not_expense"]);
+	});
+
+	it("가구를 지우면 채팅방 ID만 지우고 숫자는 남김 (G6-1)", async () => {
+		const log = new D1UsageLog((env as unknown as { USAGE_DB: D1Database }).USAGE_DB);
+		await log.write(event("2027-01-01T10:00", { chat: "telegram:-501" }));
+		await log.write(event("2027-01-01T11:00", { chat: "telegram:-502" }));
+		await log.forget(["telegram:-501"]);
+		await log.forget([]); // 아무 일도 없음
+		expect((await log.read("2027-01-01")).map((e) => [e.chat, e.outcome])).toEqual([
+			[FORGOTTEN_CHAT, "recorded"],
+			["telegram:-502", "recorded"],
+		]);
 	});
 });
 

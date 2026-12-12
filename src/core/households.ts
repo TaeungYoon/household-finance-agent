@@ -43,6 +43,12 @@ export interface HouseholdStore {
 	markGroup(chatKey: string): Promise<void>;
 	/** 주간 보고서를 보낼 채팅방 하나: 단톡방 먼저, 그다음 먼저 연결된 채팅방 (G3-2b). 없으면 null */
 	reportChat(householdId: string): Promise<string | null>;
+	/** 가구를 지움: 가구·멤버·채팅방 연결·초대 코드·단톡방 표시 (G6-1 /leave). 연결돼 있던 채팅방들을 돌려줌 */
+	deleteHousehold(householdId: string): Promise<string[]>;
+	/** 멤버 한 명이 가구에서 나감 (G6-1) */
+	removeMember(householdId: string, userKey: string): Promise<void>;
+	/** 채팅방을 가구에서 떼어 냄 (G6-1) */
+	detachChat(chatKey: string): Promise<void>;
 }
 
 /** 이름이 겹치면 숫자를 붙임 (사람별 합계가 섞이지 않게) */
@@ -129,5 +135,27 @@ export class MemoryHouseholdStore implements HouseholdStore {
 	async reportChat(householdId: string) {
 		const chats = [...this.chats].filter(([, h]) => h === householdId).map(([chat]) => chat);
 		return chats.find((chat) => this.groups.has(chat)) ?? chats[0] ?? null;
+	}
+
+	async deleteHousehold(householdId: string) {
+		const chats = [...this.chats].filter(([, h]) => h === householdId).map(([chat]) => chat);
+		for (const chat of chats) {
+			this.chats.delete(chat);
+			this.groups.delete(chat);
+		}
+		for (const [code, invite] of this.invites)
+			if (invite.householdId === householdId) this.invites.delete(code);
+		this.households.delete(householdId);
+		return chats;
+	}
+
+	async removeMember(householdId: string, userKey: string) {
+		const h = this.households.get(householdId);
+		if (h) delete h.members[userKey];
+	}
+
+	async detachChat(chatKey: string) {
+		this.chats.delete(chatKey);
+		this.groups.delete(chatKey);
 	}
 }
