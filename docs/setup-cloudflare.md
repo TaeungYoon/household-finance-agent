@@ -157,7 +157,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
 - 받은 의견(`inbox`)에는 채팅방 ID가 없어 그대로 남습니다. 사용자가 지워 달라고 하면 D1 콘솔에서 그 줄을 직접 지웁니다.
 
 **공개 페이지**: Worker 주소의 `/about`(소개), `/privacy`(개인정보 처리방침), `/terms`(이용약관). 내용은 `src/pages.ts`이고, 바꾸면 그 파일의 시행일도 바꿉니다. 처리방침은 G0 조사를 바탕으로 쓴 초안이라 **공개 전에 전문가 확인**을 받습니다.
-- 운영자 연락처(이메일 등)는 비밀값 `OPERATOR_CONTACT`입니다(개인 정보라 저장소에 넣지 않음). 비우면 "봇의 `/feedback`으로 보내 주세요"가 나옵니다. 넣기 (확인 후):
+- 운영자 연락처(이메일 등)는 비밀값 `OPERATOR_CONTACT`입니다(개인 정보라 저장소에 넣지 않음). 비우면 "봇의 `/feedback`으로 보내 주세요"가 나옵니다. **비밀값이 아예 없으면 `cf deploy`가 배포를 막으므로**, 연락처를 안 쓸 때는 공백 한 칸(`--text " "`)을 넣습니다(앞뒤 공백을 빼고 읽어 비운 것과 같음). 넣기 (확인 후):
   ```powershell
   npx cf workers secrets update OPERATOR_CONTACT --worker gachi-staging --type secret_text --text "<연락받을 이메일>"
   ```
@@ -315,5 +315,6 @@ AI(Workers AI)를 부르기 전에 아래를 확인합니다. 막힌 건은 사�
   npx cf workers secrets update SERVICE_PAUSED --worker gachi --type secret_text --text "on"   # 켜기
   npx cf workers secrets update SERVICE_PAUSED --worker gachi --type secret_text --text "off"  # 끄기
   ```
-  시험용이면 `--worker gachi-staging`.
+  시험용이면 `--worker gachi-staging`. 이 비밀값이 아예 없으면 `cf deploy`가 배포를 막으므로 처음 배포 전에 `off`를 넣어 둡니다.
+- `cloudflare.config.ts`에 `bindings.secret()`으로 적은 비밀값은 **모두 들어 있어야 배포됩니다**(코드에서 선택인 값도). 새 비밀값을 추가했으면 배포 전에 `npx cf workers secrets list --worker <이름>`으로 이름이 다 있는지 봅니다.
 - 전체 한도를 바꾸려면 `cloudflare.config.ts`의 `AI_DAILY_LIMIT`를 고쳐 배포합니다. `/report` 끝의 "오늘 Workers AI 사용량"(neurons)을 보고 정하세요(무료 하루 10,000).
