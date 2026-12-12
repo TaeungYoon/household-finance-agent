@@ -5,6 +5,7 @@ import {
 	botIdOf,
 	GROUP_HELLO,
 	handleWebhook,
+	sameSecret,
 	keyboard,
 	pickPhoto,
 	pressedLabel,
@@ -178,6 +179,27 @@ describe("webhook", () => {
 			(await handleWebhook(webhook(msg({ text: "hi" })), { ...deps, secret: undefined })).status,
 		).toBe(403);
 		expect(queued).toEqual([]);
+	});
+	it("비밀 토큰 비교 (G6-3): 길이·앞부분만 같은 값은 통과하지 못함", () => {
+		expect(sameSecret(SECRET, SECRET)).toBe(true);
+		expect(sameSecret(`${SECRET}x`, SECRET)).toBe(false);
+		expect(sameSecret(SECRET.slice(0, -1), SECRET)).toBe(false);
+		expect(sameSecret("", SECRET)).toBe(false);
+		expect(sameSecret(null, SECRET)).toBe(false);
+	});
+	it("읽을 수 없는 내용은 200으로 받고 버림 (텔레그램이 다시 보내지 않게, G6-3)", async () => {
+		const { deps, queued, logs } = setup();
+		const res = await handleWebhook(
+			new Request("https://gachi.example/telegram/webhook", {
+				method: "POST",
+				headers: { "x-telegram-bot-api-secret-token": SECRET },
+				body: "{not json",
+			}),
+			deps,
+		);
+		expect(res.status).toBe(200);
+		expect(queued).toEqual([]);
+		expect(logs).toContain("읽을 수 없는 webhook 내용을 버림");
 	});
 	it("메시지는 줄에 넣고 바로 200 (누가 쓸 수 있는지는 채팅방에서 정함)", async () => {
 		const { deps, queued } = setup();

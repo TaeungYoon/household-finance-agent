@@ -92,6 +92,9 @@ export interface AgentDeps {
 	log?: (message: string) => void;
 }
 
+/** AI에 보낼 수 있는 글 길이 (G6-3) */
+export const MAX_TEXT = 1000;
+
 const ASK_ORDER = ["amount", "date", "category"] as const;
 
 /** 수입 분류 (예전에 저장된 초안에는 없음 → 기본) */
@@ -275,6 +278,8 @@ export class Agent {
 		if (msg.action) return [await this.onAction(msg, payer, data)];
 		if (data.awaitingSheetUrl) return [await this.linkSheet(msg, payer, h, data)];
 
+		// 너무 긴 글은 AI에 보내지 않음 (비용 보호, G6-3). 결제 문자·영수증 설명은 훨씬 짧음
+		if (msg.text && msg.text.length > MAX_TEXT) return [{ text: fmt.TOO_LONG }];
 		const today = this.clock().date;
 		const isNewExpense =
 			msg.image != null ||

@@ -9,7 +9,7 @@ export class ConfigError extends Error {}
  * 사용자 명단: `telegram:111=철수,telegram:222` → { "telegram:111": "철수", "telegram:222": "" }
  * - `ALLOWED_USERS`(G2-2): 새 가계부를 만들 수 있는 사람(베타 명단). 비어 있으면 누구나.
  *   이름이 있으면 그 사람이 새 가계부를 만들 때 결제자 이름으로 씀 (없으면 텔레그램 이름)
- * - `ADMIN_USERS`: 운영자(/report). 이름은 쓰지 않음
+ * - `ADMIN_USERS`: 운영자(/report·/inbox·/announce, 오류 알림). 이름은 쓰지 않음
  */
 export function parseUserList(raw: string | undefined, label: string): Record<string, string> {
 	const users: Record<string, string> = {};
@@ -38,10 +38,12 @@ export function parseUserList(raw: string | undefined, label: string): Record<st
 /** 베타 명단 (ALLOWED_USERS). 비어 있으면 누구나 새 가계부를 만들 수 있음 */
 export const parseAllowedUsers = (raw: string | undefined) => parseUserList(raw, "ALLOWED_USERS");
 
-/** 운영자 (ADMIN_USERS). 없으면 베타 명단의 사람들 */
-export function parseAdmins(raw: string | undefined, allowed: Record<string, string>): string[] {
-	const admins = Object.keys(parseUserList(raw, "ADMIN_USERS"));
-	return admins.length ? admins : Object.keys(allowed);
+/**
+ * 운영자 (ADMIN_USERS): /report·/inbox·/announce, 오류 알림 받기.
+ * G6-3부터 베타 명단으로 대신하지 않음 (지인을 베타에 넣어도 운영자가 되지 않게). 비면 운영자 없음
+ */
+export function parseAdmins(raw: string | undefined): string[] {
+	return Object.keys(parseUserList(raw, "ADMIN_USERS"));
 }
 
 /** 하루 한도 숫자 (G3). 비우면 0(없음) */

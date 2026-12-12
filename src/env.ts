@@ -8,7 +8,7 @@ export interface Env {
 	TIMEZONE: string;
 	/** 새 가계부를 만들 수 있는 사람(베타 명단, G2-2). 비어 있으면 누구나 */
 	ALLOWED_USERS?: string;
-	/** 운영자 (/report). 없으면 ALLOWED_USERS의 사람들. 쓰려면 cloudflare.config.ts에 비밀값으로 선언 */
+	/** 운영자 (/report·/inbox·/announce, 오류 알림, G6-3부터 비밀값). 비면 운영자 없음 */
 	ADMIN_USERS?: string;
 	AI: AiRunner;
 	LLM_PROVIDER: string;

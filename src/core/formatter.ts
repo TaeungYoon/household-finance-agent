@@ -483,6 +483,7 @@ export function dailyLimitText(kind: "photo" | "text", limit: number): string {
 
 export const LLM_FAILED = "지금 처리하지 못했어요. 잠시 후 다시 보내주세요.";
 export const EXPIRED = "만료된 요청이에요. 다시 보내주세요.";
+export const TOO_LONG = "글이 너무 길어요 (1,000자까지). 결제 문자 하나씩 보내 주세요.";
 export const ASK_CORRECTION =
 	"고칠 내용을 알려 주세요. 예: '분류는 육아야', '금액은 12,000원', '날짜는 11/29'";
 export const CANCELLED = "기록하지 않았어요.";

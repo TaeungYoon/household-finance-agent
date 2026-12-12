@@ -1,5 +1,7 @@
 /** 운영 도구 (G6-2): 오류 알림, /announce 공지, 공개 지표 */
 import { describe, expect, it } from "vite-plus/test";
+import { parseAdmins } from "../src/config.ts";
+import { MAX_TEXT } from "../src/core/agent.ts";
 import { ChatProcessor, type Channel, type KeyValue } from "../src/chat/processor.ts";
 import { ALERT_WINDOW_MS, alertDetail, Alerts, MemoryAlertStore } from "../src/core/alerts.ts";
 import { LLMError, type LLMClient } from "../src/core/llm/base.ts";
@@ -236,5 +238,23 @@ describe("공개 지표 (G6-2)", () => {
 		expect(text).toContain("시작(/start한 채팅방): 10 · 3");
 		expect(text).toContain("시트 연결한 가구: 4 · 1 (앞 단계의 40%)");
 		expect(text).toContain("7일 뒤에도 기록한 가구: 1 · 0 (첫 기록 7일 지난 가구 2곳 중 50%)");
+	});
+});
+
+describe("운영자 지정·입력 제한 (G6-3)", () => {
+	it("운영자는 ADMIN_USERS만 (베타 명단으로 대신하지 않음)", () => {
+		expect(parseAdmins("telegram:1, telegram:2=이름")).toEqual(["telegram:1", "telegram:2"]);
+		expect(parseAdmins(undefined)).toEqual([]);
+		expect(() => parseAdmins("철수")).toThrow("ADMIN_USERS");
+	});
+
+	it("1,000자 넘는 글은 AI에 보내지 않고 안내", async () => {
+		const h = await Harness.create();
+		await h.link();
+		const before = h.usage.events.length;
+		const reply = await h.say(`점심 ${"가".repeat(MAX_TEXT)} 12000원`);
+		expect(reply.text).toContain("너무 길어요");
+		expect(h.usage.events.length).toBe(before);
+		expect([...h.quota.counts.keys()]).toEqual([]); // 하루 한도도 쓰지 않음
 	});
 });

@@ -10,6 +10,7 @@ disable-model-invocation: true
    - `git status --short`와 `git log --oneline -1`로 현재 브랜치와 커밋을 봅니다.
    - `main`이 아니거나 커밋하지 않은 코드 변경(`src/`)이 있으면, 무엇이 배포되는지 사용자에게 알리고 계속할지 묻습니다.
 2. **확인**: `npm test`와 `npm run typecheck`가 통과해야 합니다. 실패하면 배포하지 말고 보고합니다.
+   - G6-3부터 운영자는 `ADMIN_USERS` 비밀값에 있는 사람만입니다. 이 Worker에 `ADMIN_USERS`를 넣었는지 사용자에게 확인하고, 아직이면 배포 전에 넣도록 안내합니다(`docs/setup-cloudflare.md` 6, 비밀값 변경은 사용자 확인 후).
 3. **배포**: `npm run deploy` 출력에서 `Total Upload`, `Current Version ID`, `Deploy complete` 줄만 추립니다. 비밀값은 기존 값이 그대로 유지됩니다(새 비밀값이 필요하면 `docs/setup-cloudflare.md` 4절 참고, 사용자 확인 필수).
 4. **점검**
    - 텔레그램 `getWebhookInfo`: 대기 건수와 최근 오류만 출력합니다. 봇 토큰은 `.env`의 `TELEGRAM_BOT_TOKEN`에서 읽되, **토큰과 요청 주소는 절대 출력하지 않습니다.**
