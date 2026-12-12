@@ -297,6 +297,12 @@ export const SHEET_TAKEN =
 export const BETA_CLOSED =
 	"지금은 초대받은 분만 공동가계부를 쓸 수 있어요 🙏\n가계부를 쓰고 있는 분께 초대 링크(/invite)를 받아 주세요.";
 
+/** 1:1 대화의 베타 안내 뒤에 붙는 내 ID (G7): 운영자가 베타 명단(ALLOWED_USERS)에 그대로 넣는 형식 */
+export function betaIdText(userKey: string): string {
+	return `베타에 참여하고 싶으면 아래 ID를 운영자에게 보내 주세요.\n내 ID: ${userKey}`;
+}
+export const COPY_ID_LABEL = "📋 내 ID 복사";
+
 /** 가계부를 만든 사람만 할 수 있는 일 */
 export const CHOOSE_HOUSEHOLD = "이 채팅방에서 어떤 가계부를 쓸까요?";
 

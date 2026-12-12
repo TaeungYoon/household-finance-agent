@@ -1,6 +1,7 @@
 /** 대화 흐름 테스트 */
 import { describe, expect, it } from "vite-plus/test";
 import { DRAFT_TTL_MS } from "../src/core/agent.ts";
+import { COPY_ID_LABEL } from "../src/core/formatter.ts";
 import { CATEGORY_TAB, INCOME_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
 import {
 	type LLMClient,
@@ -69,6 +70,17 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 		expect((await h.say({ command: "start" }, STRANGER)).text).toContain("초대받은 분만");
 		expect(await h.send({ action: "onboard:new" }, STRANGER)).toEqual([]);
 		expect(h.usage.events).toEqual([]);
+	});
+
+	it("베타 명단 밖: 1:1 대화에서는 내 ID와 복사 버튼, 단톡방에는 ID를 안 보임 (G7)", async () => {
+		const h = await Harness.create();
+		const group = await h.say({ command: "start" }, STRANGER);
+		expect(group.text).not.toContain(STRANGER);
+		expect(group.links).toBeUndefined();
+		const solo = await h.say({ command: "start", group: false }, STRANGER);
+		expect(solo.text).toContain("초대받은 분만");
+		expect(solo.text).toContain(`내 ID: ${STRANGER}`);
+		expect(solo.links).toEqual([{ label: COPY_ID_LABEL, copy: STRANGER }]);
 	});
 	it("/help: 연결 전에도, 고급 명령은 [⚙️ 더 보기], 운영자 명령은 운영자에게만 (G5-2)", async () => {
 		const h = await Harness.create();

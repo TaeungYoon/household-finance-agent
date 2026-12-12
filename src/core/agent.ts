@@ -204,7 +204,14 @@ export class Agent {
 		data.closedNoticeSent = true;
 		// 베타 명단에 넣을 때 쓰도록 ID만 남김 (이름·내용은 남기지 않음)
 		this.deps.log?.(`베타 명단에 없는 사용자: ${msg.userKey} (넣으려면 ALLOWED_USERS에 추가)`);
-		return [{ text: fmt.BETA_CLOSED }];
+		// 1:1 대화에서는 본인 ID와 복사 버튼을 보여 줌: 운영자에게 보내면 베타 명단에 넣음 (G7). 단톡방에는 안 보임
+		if (msg.group) return [{ text: fmt.BETA_CLOSED }];
+		return [
+			{
+				text: `${fmt.BETA_CLOSED}\n\n${fmt.betaIdText(msg.userKey)}`,
+				links: [{ label: fmt.COPY_ID_LABEL, copy: msg.userKey }],
+			},
+		];
 	}
 
 	// ── 입구 ────────────────────────────────────────────────────

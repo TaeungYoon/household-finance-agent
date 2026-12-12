@@ -135,6 +135,10 @@ describe("공개 페이지", () => {
 		for (const page of ["guide", "about", "privacy", "terms"])
 			expect((await pageResponse(`/${page}`, undefined)!.text()).match(/<h1>/g)).toHaveLength(1);
 		for (const html of [guide, quick]) expect(html).toContain('href="/quickstart">빠른 시작');
+		// 베타 기간: 봇이 보여 주는 내 ID를 초대해 준 분께 보냄 (G7)
+		for (const html of [guide, quick])
+			for (const t of ["베타 기간", fmt.COPY_ID_LABEL]) expect(html).toContain(t);
+		for (const t of ["During the beta", fmt.COPY_ID_LABEL]) expect(quickEn).toContain(t);
 	});
 
 	it("사용 안내 주소: https 공개 주소일 때만", () => {

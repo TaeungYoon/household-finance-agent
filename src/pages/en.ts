@@ -147,7 +147,18 @@ or for losses caused by interruptions. Please check important records in your sh
 }
 
 /** 봇 열기 단계. bot(봇 아이디)을 알면 t.me 링크 버튼, 모르면 검색 안내 */
+/** 베타 기간 안내 (G7) / During the beta: the bot shows your ID; send it to the person who invited you */
+const BETA_NOTE = note(
+	"tip",
+	"🧪 During the beta",
+	`If the bot replies <b>"초대받은 분만 쓸 수 있어요"</b> (only invited people can use it) after START, copy <b>내 ID</b> (your ID) below it with ${btn(fmt.COPY_ID_LABEL, "Copy my ID")} and send it to the person who invited you. You don't need to look up your ID anywhere else. Once they say you're on the list, send <code>/start</code> again.`,
+);
+
 function openBot(bot?: string): string {
+	return openSteps(bot) + BETA_NOTE;
+}
+
+function openSteps(bot?: string): string {
 	if (!bot)
 		return steps([
 			`Tap the bot link you were given, or type the bot's username into Telegram's search (🔍) at the top.`,
@@ -290,6 +301,7 @@ ${faq("What if the AI misreads?", `You can fix it on the confirmation card befor
 ${faq("How do I switch to another sheet?", "The budget's creator sends <code>/sheet</code> and taps the change button.")}
 ${faq("Where is my payment information stored?", `Records stay only in your Google Sheet. The original payment text is not stored. See the <a href="/en/privacy">privacy policy</a>.`)}
 ${faq("How do I stop using it?", `Send <code>/leave</code>. The creator taps ${btn(fmt.LEAVE_OWNER_LABEL, "Delete budget")}, a member taps ${btn(fmt.LEAVE_MEMBER_LABEL, "Leave")}. Your sheet and records stay, so also remove the bot's email from the sheet's Share settings.`)}
+${faq("It says only invited people can use it", "During the beta, only invited people can create a new budget. Copy <b>내 ID</b> (your ID) from your 1:1 chat with the bot with " + btn(fmt.COPY_ID_LABEL, "Copy my ID") + " and send it to the person who invited you (the operator). Once you are on the list, start again with /start. To join a budget someone already uses, ask them for an <code>/invite</code> link.")}
 ${faq("Does it cost anything?", "It's free during the beta.")}
 </section>
 
