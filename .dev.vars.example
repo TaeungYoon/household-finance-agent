@@ -5,3 +5,5 @@ DEV_ROUTES=on
 ALLOWED_USERS=telegram:111=철수,telegram:222=영희
 # 구글 서비스 계정 키 JSON을 한 줄로 (작은따옴표로 감싸기)
 GOOGLE_SERVICE_ACCOUNT='{"type":"service_account",...}'
+# [새로 만들기] 템플릿 시트 ID (선택, G4). 비우면 빈 시트를 만들라고 안내 (docs/setup-cloudflare.md 6-1)
+TEMPLATE_SHEET_ID=

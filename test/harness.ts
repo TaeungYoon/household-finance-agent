@@ -60,12 +60,14 @@ export class Harness {
 		llm: LLMClient,
 		allowedUsers: Record<string, string> = { [CHEOLSU]: "철수", [YEONGHUI]: "영희" },
 		guard: { limits?: Partial<Limits>; paused?: boolean } = {},
+		templateSheetId?: string,
 	): Agent {
 		return new Agent({
 			allowedUsers,
 			admins: [CHEOLSU],
 			timezone: "Asia/Seoul",
 			serviceEmail: "bot@example.iam.gserviceaccount.com",
+			templateSheetId,
 			extractor: new Extractor(llm),
 			commentLlm: llm,
 			sheetsApi: this.api,

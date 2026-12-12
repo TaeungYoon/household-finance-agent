@@ -90,7 +90,9 @@ describe("그 밖의 문구", () => {
 		expect(fmt.templatePreview()).toContain(
 			"지출내역 탭: 날짜 | 결제자 | 결제수단 | 가맹점/품목 | 분류 | 금액 | 원문",
 		);
-		expect(fmt.shareSteps("bot@x", true)).toContain("sheets.new");
+		expect(fmt.shareSteps("bot@x", "blank")).toContain("sheets.new");
+		expect(fmt.shareSteps("bot@x", "template")).toContain("[📄 가계부 사본 만들기]");
+		expect(fmt.shareSteps("bot@x", "existing")).toContain("bot@x");
 		expect(fmt.linkedText("같이장부")).toContain("'같이장부' 탭에 기록할게요");
 	});
 });

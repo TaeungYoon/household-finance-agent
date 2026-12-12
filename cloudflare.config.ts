@@ -50,6 +50,9 @@ export default defineConfig(({ mode }) => {
 				SERVICE_PAUSED: bindings.secret(),
 				// 모든 가구를 합친 하루 AI 호출 한도 (Workers AI 무료 10,000 neurons/일 ≈ 250~500건). 0이면 없음
 				AI_DAILY_LIMIT: bindings.text("300"),
+				// 시트 연결 쉽게 (G4): [새로 만들기]에서 사본을 만들 템플릿 시트 ID.
+				// 운영자 구글 계정의 시트라 저장소에 넣지 않고 비밀값으로 둠. 비우면 빈 시트 안내
+				TEMPLATE_SHEET_ID: bindings.secret(),
 			},
 		},
 	};

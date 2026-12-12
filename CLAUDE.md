@@ -29,6 +29,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 추출(`core/extractor.ts`): 카드 문자는 먼저 `cardParser.ts`, 은행 입금 문자는 `depositParser.ts`의 정규식으로 읽고 LLM에는 분류만 맡김. 초안의 `kind`가 지출(`expense`)·수입(`income`)을 구분하고, 수입은 `수입내역` 탭·분류표 C열을 씀. 규칙에 안 맞거나 영수증 사진이면 LLM이 전체 추출. LLM 답은 `models.ts`(zod)로 검증하고 틀리면 1회 재시도. 짧은 답(금액·날짜)은 `answers.ts`가 LLM 없이 읽음.
 - LLM: `core/llm/base.ts`의 `LLMClient`만 core가 앎. 제공사 코드는 `llm/workersAi.ts`, 선택은 `llm/factory.ts`(`LLM_PROVIDER`). 사진용 모델과 글자용 모델(`LLM_TEXT_MODEL`)을 따로 둘 수 있음.
 - 시트: `core/google.ts`(REST·서비스 계정 JWT, `SheetsApi` 인터페이스) 위에 `core/sheets.ts`(`지출내역`·`분류표` 등 가계부 규칙)와 `core/output.ts`(`출력설정` 탭 규칙대로 출력 탭 다시 쓰기). 사용자 문구는 모두 `core/formatter.ts`.
+- 버튼: `Reply.choices`(눌리면 `action`으로 돌아옴)와 `Reply.links`(주소 열기 `url`·글자 복사 `copy`, 돌아오지 않음, G4). 온보딩의 템플릿 사본 링크는 비밀값 `TEMPLATE_SHEET_ID`. 출력설정 결제자 칸의 `{멤버1}`·`{멤버2}`는 가구 멤버 순서(만든 사람 먼저, `withMembers`).
 - 가구(G2): `core/households.ts`. 시트 하나와 멤버들을 묶고, 채팅방 여러 개가 한 가구에 연결됨. 저장은 D1(`chat/households.ts`, 표 `households`·`household_members`·`household_chats`·`household_invites`), 테스트는 `MemoryHouseholdStore`. 시트 연결의 원본은 가구이고, `ChatData.link`·`payers`는 처리할 때마다 복사해 둔 값. 시트 하나는 한 가구에만 연결됨.
 - 비용 보호(G3): `core/quota.ts`. AI를 부르기 전(추출·수정·분류 답) 비상 스위치(`SERVICE_PAUSED`)와 하루 한도(가구별 사진 30·글 100, 전체 `AI_DAILY_LIMIT`)를 확인. 숫자는 D1 `daily_counts`(`chat/quota.ts`).
 - 사용 기록: `core/usage.ts` → D1(`USAGE_DB`). 결과·시간만, 결제 내용은 남기지 않음.

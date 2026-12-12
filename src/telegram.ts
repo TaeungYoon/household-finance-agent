@@ -10,7 +10,7 @@
  */
 import type { Channel, QueuedMessage } from "./chat/processor.ts";
 import type { LLMImage } from "./core/llm/base.ts";
-import type { Choice, Reply } from "./core/types.ts";
+import type { Choice, LinkButton, Reply } from "./core/types.ts";
 
 const MAX_PHOTO_SIDE = 1280;
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -34,22 +34,37 @@ interface TgMessage {
 	text?: string;
 	photo?: TgPhoto[];
 	document?: { file_id: string; mime_type?: string; file_size?: number };
-	reply_markup?: { inline_keyboard: { text: string; callback_data?: string }[][] };
+	reply_markup?: { inline_keyboard: TgButton[][] };
 }
 export interface TgUpdate {
 	update_id: number;
 	message?: TgMessage;
 	callback_query?: { id: string; from: TgUser; data?: string; message?: TgMessage };
 }
-type InlineKeyboard = { inline_keyboard: { text: string; callback_data: string }[][] };
+/** 인라인 버튼: 텔레그램 규칙상 callback_data·url·copy_text 중 정확히 하나 */
+type TgButton = {
+	text: string;
+	callback_data?: string;
+	url?: string;
+	copy_text?: { text: string };
+};
+type InlineKeyboard = { inline_keyboard: TgButton[][] };
 
 // ── 변환 (순수 함수) ─────────────────────────────────────────────
-/** 선택지 → 인라인 버튼. 짧은 버튼(분류 등)은 한 줄에 3개, 긴 버튼·기록/수정/취소는 한 줄에 하나 */
-export function keyboard(choices: Choice[] | undefined): InlineKeyboard | undefined {
-	if (!choices?.length) return undefined;
-	const rows: { text: string; callback_data: string }[][] = [];
-	let short: { text: string; callback_data: string }[] = [];
-	for (const c of choices) {
+/**
+ * 선택지 → 인라인 버튼. 짧은 버튼(분류 등)은 한 줄에 3개, 긴 버튼·기록/수정/취소는 한 줄에 하나.
+ * 링크·복사 버튼(G4)은 맨 위에 한 줄에 하나씩.
+ */
+export function keyboard(
+	choices: Choice[] | undefined,
+	links: LinkButton[] = [],
+): InlineKeyboard | undefined {
+	if (!choices?.length && !links.length) return undefined;
+	const rows: TgButton[][] = links.map((l) => [
+		l.url ? { text: l.label, url: l.url } : { text: l.label, copy_text: { text: l.copy ?? "" } },
+	]);
+	let short: TgButton[] = [];
+	for (const c of choices ?? []) {
 		const button = { text: c.label, callback_data: c.action };
 		if ([...c.label].length > LONG_LABEL || /^(✅|❌|✏️)/.test(c.label)) {
 			if (short.length) rows.push(short);
@@ -204,7 +219,11 @@ export class TelegramChannel implements Channel {
 
 	async send(chatKey: string, reply: Reply): Promise<string | null> {
 		return String(
-			await this.api.sendMessage(chatIdOf(chatKey), reply.text, keyboard(reply.choices)),
+			await this.api.sendMessage(
+				chatIdOf(chatKey),
+				reply.text,
+				keyboard(reply.choices, reply.links),
+			),
 		);
 	}
 
@@ -214,7 +233,7 @@ export class TelegramChannel implements Channel {
 				chatIdOf(chatKey),
 				Number(ref),
 				reply.text,
-				keyboard(reply.choices),
+				keyboard(reply.choices, reply.links),
 			);
 			return true;
 		} catch {

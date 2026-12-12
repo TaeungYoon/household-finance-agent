@@ -79,6 +79,28 @@ export const DEFAULT_OUTPUT_CONFIG_ROWS: string[][] = [
 
 const SECTION_HEADERS = new Set(["출력 머리글", "결제자", "포함 글자"]);
 
+/**
+ * [사용자 대응]·[결제수단 대응]의 결제자 칸에 쓴 `{멤버1}`·`{멤버2}`… → 가구 멤버 이름 (G4).
+ * 멤버 순서는 가계부를 만든 사람이 1, 그다음 들어온 순서. 템플릿 사본을 쓰는 가구가 이름을 몰라도
+ * 대응이 되게 함. 없는 번호는 그대로 둠(아무 기록과도 맞지 않음).
+ */
+export function withMembers(config: OutputConfig, members: string[]): OutputConfig {
+	const name = (key: string) => {
+		const m = /^\{멤버(\d+)\}$/.exec(key.trim());
+		return (m && members[Number(m[1]) - 1]) || key;
+	};
+	const payerMap: Record<string, string> = {};
+	for (const [key, value] of Object.entries(config.payerMap)) {
+		const resolved = name(key);
+		if (resolved === key || !(resolved in config.payerMap)) payerMap[resolved] = value; // 실제 이름을 쓴 줄이 우선
+	}
+	return {
+		...config,
+		payerMap,
+		paymentRules: config.paymentRules.map((r) => ({ ...r, payer: r.payer && name(r.payer) })),
+	};
+}
+
 /** `출력설정` 탭의 값 → 설정. 빠진 항목이 있으면 OutputConfigError */
 export function parseOutputConfig(values: string[][]): OutputConfig {
 	const config: OutputConfig = {
@@ -352,6 +374,8 @@ export class OutputSheet {
 		private readonly api: SheetsApi,
 		private readonly spreadsheetId: string,
 		private readonly ledger: LedgerSheet,
+		/** 가구 멤버 이름 (만든 사람 먼저). 출력설정의 `{멤버1}`… 에 씀 (G4) */
+		private readonly members: string[] = [],
 	) {}
 
 	/**
@@ -426,7 +450,7 @@ export class OutputSheet {
 		months: string[] | undefined,
 	): Promise<SyncResult[]> {
 		let sheets = listed; // 새 달 탭을 만들면 바뀜
-		const config = parseOutputConfig(loaded.config);
+		const config = withMembers(parseOutputConfig(loaded.config), this.members);
 		this.tab = config.tab;
 		const withIncome = hasKind(config) && sheets.some((s) => s.title === INCOME_TAB);
 		const expense = loaded.expense ?? [];

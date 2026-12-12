@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { LedgerRecord } from "../src/core/ledger.ts";
 import {
 	DEFAULT_OUTPUT_CONFIG_ROWS,
+	withMembers,
 	OUTPUT_CONFIG_TAB,
 	OutputConfigError,
 	OutputSheet,
@@ -19,7 +20,7 @@ import { CATEGORY_TAB, INCOME_TAB, LEDGER_TAB, LedgerSheet } from "../src/core/s
 import { INCOME_COLUMNS, LEDGER_COLUMNS } from "../src/core/models.ts";
 import * as fmt from "../src/core/formatter.ts";
 import { FakeSheetsApi } from "./fakeSheetsApi.ts";
-import { Harness, sample } from "./harness.ts";
+import { Harness, sample, SHEET_URL, YEONGHUI } from "./harness.ts";
 
 const config = parseOutputConfig(DEFAULT_OUTPUT_CONFIG_ROWS);
 const CATS = { 장보기: "식비", 외식: "외식/카페" };
@@ -196,6 +197,65 @@ describe("시트 동기화", () => {
 		const { api, sync } = setup();
 		api.tabs = api.tabs.filter((t) => t.title !== OUT);
 		await expect(sync()).rejects.toThrow(/일일 가계부/);
+	});
+});
+
+describe("{멤버1}·{멤버2} (G4: 템플릿 사본)", () => {
+	const placeholderRows = () =>
+		DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => {
+			const [a, b, c] = r;
+			if (a === "철수") return ["{멤버1}", b];
+			if (a === "영희") return ["{멤버2}", b];
+			if (a === "카드" && b === "철수") return ["카드", "{멤버1}", c];
+			if (a === "카드" && b === "영희") return ["카드", "{멤버2}", c];
+			return [...r];
+		});
+
+	it("가계부를 만든 사람이 멤버1, 다음 사람이 멤버2. 실제 이름을 쓴 줄이 우선", () => {
+		const parsed = parseOutputConfig(placeholderRows());
+		const config = withMembers(parsed, ["민수", "지은"]);
+		expect(config.payerMap).toEqual({ 민수: "남편", 지은: "아내" });
+		expect(config.paymentRules.filter((r) => r.payer).map((r) => [r.payer, r.value])).toEqual([
+			["민수", "남편카드"],
+			["지은", "아내카드"],
+		]);
+		const rows = placeholderRows();
+		rows.splice(rows.findIndex((r) => r[0] === "{멤버1}") + 1, 0, ["민수", "아빠"]); // [사용자 대응] 안
+		const mixed = parseOutputConfig(rows);
+		expect(withMembers(mixed, ["민수"]).payerMap).toEqual({
+			민수: "아빠",
+			"{멤버2}": "아내", // 아직 두 번째 멤버가 없음
+		});
+	});
+	it("템플릿 사본을 연결하면 누가 남편·아내 자리인지 알려 줌, 보통 시트는 안 알림", async () => {
+		const h = await Harness.create();
+		h.api.tabs.push({ title: OUTPUT_CONFIG_TAB, sheetId: 900, grid: placeholderRows() });
+		await h.press(await h.say({ command: "start" }), "✨");
+		const done = (await h.say(SHEET_URL)).text;
+		expect(done).toContain("준비 완료");
+		expect(done).toContain("가계부를 만든 분(나) → 남편, 다음에 들어온 분 → 아내");
+
+		const plain = await Harness.create();
+		plain.api.tabs.push({
+			title: OUTPUT_CONFIG_TAB,
+			sheetId: 900,
+			grid: DEFAULT_OUTPUT_CONFIG_ROWS.map((r) => [...r]),
+		});
+		await plain.press(await plain.say({ command: "start" }), "✨");
+		expect((await plain.say(SHEET_URL)).text).not.toContain("👫");
+	});
+	it("대화 흐름: 템플릿 사본의 출력설정으로 기록하면 남편·아내로 출력", async () => {
+		const h = await Harness.create();
+		await h.link(); // 철수가 만들고 영희가 들어옴
+		h.api.tab(OUT).grid = outputTab();
+		h.api.tabs.push({ title: OUTPUT_CONFIG_TAB, sheetId: 900, grid: placeholderRows() });
+		await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		await h.press(await h.say(sample("kakao_shinhan_kidsmall.txt"), YEONGHUI), "✅", YEONGHUI);
+		const out = h.api.tab(OUT).grid.filter((r) => r[8] === "같이장부");
+		expect(out.map((r) => [r[3], r[6]]).sort((a, b) => a[0].localeCompare(b[0]))).toEqual([
+			["남편", "남편카드"],
+			["아내", "아내카드"],
+		]);
 	});
 });
 

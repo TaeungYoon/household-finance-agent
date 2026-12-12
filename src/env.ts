@@ -24,4 +24,6 @@ export interface Env {
 	SERVICE_PAUSED?: string;
 	/** 모든 가구를 합친 하루 AI 호출 한도 (G3). 비우거나 0이면 없음 */
 	AI_DAILY_LIMIT?: string;
+	/** [새로 만들기]에서 사본을 만들 템플릿 시트 ID (G4, 비밀값). 비우면 빈 시트를 만들라고 안내 */
+	TEMPLATE_SHEET_ID?: string;
 }

@@ -39,6 +39,7 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		households: new D1HouseholdStore(env.USAGE_DB),
 		timezone: env.TIMEZONE,
 		serviceEmail: account.client_email,
+		templateSheetId: env.TEMPLATE_SHEET_ID?.trim() || undefined,
 		extractor: new Extractor(llm, { textLlm }),
 		commentLlm: textLlm,
 		sheetsApi: new GoogleSheetsApi(account),

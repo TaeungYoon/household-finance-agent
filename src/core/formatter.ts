@@ -220,11 +220,26 @@ export function templatePreview(): string {
 	);
 }
 
-export function shareSteps(serviceEmail: string, newSheet: boolean): string {
-	const first = newSheet
-		? "1) sheets.new 에서 빈 시트를 만들어 주세요\n"
-		: "1) 가계부 시트를 열어 주세요\n";
-	return `${first}2) [공유] → ${serviceEmail} 을(를) '편집자'로 추가해 주세요\n3) 시트 주소를 여기에 붙여 넣어 주세요`;
+export const COPY_TEMPLATE_LABEL = "📄 가계부 사본 만들기";
+export const COPY_EMAIL_LABEL = "📋 공유할 이메일 복사";
+
+/**
+ * 시트 공유 안내 (FR-02, G4). how: template(템플릿 사본 링크 버튼이 있음) / blank(빈 시트) / existing(쓰던 가계부)
+ */
+export function shareSteps(serviceEmail: string, how: "template" | "blank" | "existing"): string {
+	const first = {
+		template:
+			"이런 가계부를 드릴게요: 지출내역·분류표 탭과 달마다 정리되는 가계부 탭.\n\n" +
+			"1) 아래 [📄 가계부 사본 만들기]를 눌러 구글에서 [사본 만들기]를 눌러 주세요 (내 구글 드라이브에 생겨요)",
+		blank: "1) sheets.new 에서 빈 시트를 만들어 주세요",
+		existing: "1) 가계부 시트를 열어 주세요",
+	}[how];
+	return (
+		`${first}\n` +
+		`2) 오른쪽 위 [공유] → 아래 이메일을 '편집자'로 추가해 주세요 ([📋 공유할 이메일 복사]를 누르면 복사돼요)\n` +
+		`   ${serviceEmail}\n` +
+		`3) 시트 주소(브라우저 주소창)를 복사해서 여기에 붙여 넣어 주세요`
+	);
 }
 
 /** 다른 가구가 쓰는 시트를 연결하려 할 때 (G2: 시트 하나 = 가구 하나) */
@@ -290,10 +305,19 @@ export function sheetInfoText(sheetId: string, ledgerTab: string): string {
 (기록 탭: ${ledgerTab})`;
 }
 
-export function linkedText(ledgerTab: string): string {
+/** 시트 연결 완료. memberSlots: 출력설정의 {멤버N} → 출력 값 (템플릿 사본, G4) */
+export function linkedText(ledgerTab: string, memberSlots: [number, string][] = []): string {
 	let text = "✅ 가계부 준비 완료! 이제 결제 문자나 영수증 사진을 보내주세요.";
 	if (ledgerTab !== "지출내역")
 		text += `\n(기존 '지출내역' 탭은 그대로 두고 '${ledgerTab}' 탭에 기록할게요)`;
+	if (memberSlots.length) {
+		const who = (n: number) =>
+			n === 1 ? "가계부를 만든 분(나)" : n === 2 ? "다음에 들어온 분" : `${n}번째로 들어온 분`;
+		text +=
+			"\n\n👫 달마다 정리되는 가계부에는 이렇게 적혀요: " +
+			memberSlots.map(([n, value]) => `${who(n)} → ${value}`).join(", ") +
+			"\n반대라면 시트의 '출력설정' 탭 [사용자 대응]에서 바꿔 주세요. 같이 쓸 분은 /invite 로 초대해요.";
+	}
 	return text;
 }
 

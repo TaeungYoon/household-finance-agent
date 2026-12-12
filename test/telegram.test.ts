@@ -70,6 +70,21 @@ describe("변환", () => {
 		).toEqual([1, 1]);
 		expect(keyboard([])).toBeUndefined();
 	});
+	it("링크·복사 버튼은 맨 위에 한 줄씩, 버튼마다 종류 하나 (G4)", () => {
+		const k = keyboard(
+			[{ label: "❌ 취소", action: "cancel:x" }],
+			[
+				{ label: "📄 사본", url: "https://docs.google.com/spreadsheets/d/T/copy" },
+				{ label: "📋 복사", copy: "bot@x" },
+			],
+		)!;
+		expect(k.inline_keyboard).toEqual([
+			[{ text: "📄 사본", url: "https://docs.google.com/spreadsheets/d/T/copy" }],
+			[{ text: "📋 복사", copy_text: { text: "bot@x" } }],
+			[{ text: "❌ 취소", callback_data: "cancel:x" }],
+		]);
+		expect(keyboard(undefined, [{ label: "📋 복사", copy: "a" }])!.inline_keyboard).toHaveLength(1);
+	});
 	it("버튼 동작 값은 텔레그램 한도(64바이트) 안", () => {
 		for (const a of ["confirm:abcdef", "cat:abcdef:12", "dupdiff:abcdef", "onboard:relink"])
 			expect(new TextEncoder().encode(a).length).toBeLessThanOrEqual(64);
