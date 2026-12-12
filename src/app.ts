@@ -1,5 +1,5 @@
 /** 설정으로 Agent를 조립합니다. 모든 채팅방(Durable Object)이 같은 방법으로 만듭니다. */
-import { isPaused, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
+import { guideUrlOf, isPaused, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
 import { Agent } from "./core/agent.ts";
 import { Extractor } from "./core/extractor.ts";
 import { GoogleSheetsApi, parseServiceAccount } from "./core/google.ts";
@@ -73,6 +73,7 @@ export async function buildAgent(env: Env): Promise<Agent> {
 		timezone: env.TIMEZONE,
 		serviceEmail: account.client_email,
 		templateSheetId: env.TEMPLATE_SHEET_ID?.trim() || undefined,
+		guideUrl: guideUrlOf(env.PUBLIC_URL),
 		extractor: new Extractor(llm, { textLlm }),
 		commentLlm: textLlm,
 		inbox: new D1InboxStore(env.USAGE_DB),

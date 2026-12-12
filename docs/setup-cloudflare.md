@@ -164,6 +164,13 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
   시험용 주소(`…/privacy`)를 열어 확인한 뒤 `--worker gachi`로 운영에도 넣습니다.
 - BotFather 소개 글에 처리방침 주소를 넣는 것은 G6-3에서 합니다.
 
+**사용 안내 (`/guide`, FR-33)**: 새 가구용 사용법 페이지입니다. 내용은 `src/pages.ts`의 `guide()`이고, 버튼 이름·하루 한도는 봇과 같은 상수를 씁니다. 봇 기능을 바꾸면 이 페이지도 함께 고칩니다.
+- 봇은 자기 주소를 모르므로 비밀값 `PUBLIC_URL`에 Worker 주소(`https://…workers.dev`, 끝의 `/` 없이)를 넣으면 `/help`와 첫 인사에 [📖 사용 안내] 버튼이 붙습니다. 공개 저장소라 주소를 코드에 넣지 않습니다. 버튼이 필요 없으면 공백 한 칸(배포가 막히지 않게). 넣기 (확인 후, 시험용 먼저):
+  ```powershell
+  npx cf workers secrets update PUBLIC_URL --worker gachi-staging --type secret_text --text "https://gachi-staging.<하위 도메인>.workers.dev"
+  ```
+  시험용 봇에서 `/help` → [📖 사용 안내]가 열리는지 확인한 뒤 `--worker gachi`와 운영 주소로 넣습니다.
+
 ### 6-4. 운영 도구 (G6-2)
 - **오류 알림**: 예상하지 못한 오류가 나면 운영자(`/report`를 볼 수 있는 사람)의 1:1 대화로 "🚨 같이장부 오류: …"가 옵니다. 같은 종류는 1시간에 한 번만 오고, 그사이 몇 번 더 났는지는 다음 알림에 붙습니다. 자세한 원인은 7번 실행 기록에서 봅니다. 알림을 받으려면 운영자가 봇과 1:1 대화를 시작해 둬야 합니다(6-2와 같음). 알림 간격은 D1 `alerts` 표.
   - 알리는 것: 처리 중 코드 오류, AI 읽기 실패, 구글 시트 한도를 다 기다려도 막힘·구글 서버 오류·구글 로그인 실패, 출력 반영 실패, 주간 보고서 실패, 지운 가구의 다른 채팅방 비우기 실패.
@@ -255,6 +262,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
     • [✅ 기록]을 누르면 내 구글 시트 가계부에 적어요
     • 단톡방에 넣으면 같이 기록하고, 일요일 아침에 주간 요약이 와요
     한국 카드사·은행 문자와 원화 영수증을 읽어요. 지금은 무료 베타예요.
+    사용 안내: https://gachi.<하위 도메인>.workers.dev/guide
     개인정보 처리방침: https://gachi.<하위 도메인>.workers.dev/privacy
     ```
   - BotFather의 봇 설정에 개인정보 처리방침 주소를 넣는 메뉴가 있으면 같은 `/privacy` 주소를 넣습니다.

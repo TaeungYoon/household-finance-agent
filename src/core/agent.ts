@@ -65,6 +65,8 @@ export interface AgentDeps {
 	serviceEmail: string;
 	/** [새로 만들기]에서 사본을 만들 템플릿 시트 ID (G4). 없으면 빈 시트를 만들라고 안내 */
 	templateSheetId?: string;
+	/** 사용 안내 페이지 주소 (/guide). 있으면 /help·첫 인사에 [📖 사용 안내] 버튼 */
+	guideUrl?: string;
 	extractor: Extractor;
 	sheetsApi: SheetsApi;
 	usage: UsageLog;
@@ -180,6 +182,12 @@ export class Agent {
 		return [...new Set(Object.values(data.members ?? {}))];
 	}
 
+	/** [📖 사용 안내] 링크 버튼 (/help·첫 인사). 주소가 없으면 아무것도 붙이지 않음 */
+	private guideLinks(): Pick<Reply, "links"> {
+		const url = this.deps.guideUrl;
+		return url ? { links: [{ label: fmt.GUIDE_LABEL, url }] } : {};
+	}
+
 	/**
 	 * 가구가 연결되지 않은 채팅방의 첫 안내: 내가 멤버인 가구를 여기서 쓰기 버튼 +
 	 * (새 가계부를 만들 수 있으면) 시트 연결 안내. 둘 다 없으면 베타 안내 (명령이 아니면 한 번만)
@@ -189,7 +197,7 @@ export class Agent {
 		const use = (await this.members.useChoices(msg.userKey)).filter((c) => c.action !== current);
 		if (this.members.canCreate(msg.userKey)) {
 			const reply = welcome(data);
-			return [{ ...reply, choices: [...use, ...(reply.choices ?? [])] }];
+			return [{ ...reply, choices: [...use, ...(reply.choices ?? [])], ...this.guideLinks() }];
 		}
 		if (use.length) return [{ text: fmt.CHOOSE_HOUSEHOLD, choices: use }];
 		if (msg.command !== "start" && data.closedNoticeSent) return [];
@@ -238,7 +246,13 @@ export class Agent {
 		if (kind === "ann") return [await this.announceSend(msg, data, target)];
 		// 도움말 (G5-2): 가계부 연결 전에도 됨
 		if (msg.command === "help")
-			return [{ text: fmt.HELP, choices: [{ label: fmt.HELP_MORE_LABEL, action: "help:more" }] }];
+			return [
+				{
+					text: fmt.HELP,
+					choices: [{ label: fmt.HELP_MORE_LABEL, action: "help:more" }],
+					...this.guideLinks(),
+				},
+			];
 		if (kind === "help") return [{ text: fmt.helpMore(this.deps.admins.includes(msg.userKey)) }];
 		// 운영자에게 보내기 (G5-1): 가계부 연결 전에도 됨
 		if (msg.command && msg.command !== "feedback") data.awaitingFeedback = false;

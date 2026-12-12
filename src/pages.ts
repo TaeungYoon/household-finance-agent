@@ -1,8 +1,12 @@
 /**
- * 공개 페이지 (G6-1): 소개(/about), 개인정보 처리방침(/privacy), 이용약관(/terms).
+ * 공개 페이지 (G6-1): 소개(/about), 개인정보 처리방침(/privacy), 이용약관(/terms), 사용 안내(/guide).
  * 운영자 연락처는 비밀값 OPERATOR_CONTACT (저장소에 넣지 않음). 비어 있으면 봇의 /feedback 안내.
  * 내용을 바꾸면 PRIVACY_DATE·TERMS_DATE도 바꾸고, 크게 바뀌면 봇 사용자에게 알림 (G6-2 /announce).
+ * 사용 안내의 버튼 이름·한도는 봇과 같은 상수를 써서 어긋나지 않게 합니다. 봇 기능이 바뀌면 안내도 함께 고칩니다.
  */
+import { MAX_TEXT } from "./core/agent.ts";
+import * as fmt from "./core/formatter.ts";
+import { DEFAULT_LIMITS } from "./core/quota.ts";
 
 /** 시행일. 공개하는 날에 맞춰 고침 */
 export const PRIVACY_DATE = "2026년 12월 12일";
@@ -44,7 +48,7 @@ nav a { margin-right: 1rem; } code { background: #f2f2f2; padding: 0 .25rem; bor
 </style>
 </head>
 <body>
-<nav><a href="/about">소개</a><a href="/privacy">개인정보 처리방침</a><a href="/terms">이용약관</a></nav>
+<nav><a href="/guide">사용 안내</a><a href="/about">소개</a><a href="/privacy">개인정보 처리방침</a><a href="/terms">이용약관</a></nav>
 <h1>${escapeHtml(title)}</h1>
 ${body}
 </body>
@@ -63,6 +67,7 @@ function about(contact: string): string {
 <li>결제 문자를 붙여 넣거나 영수증 사진을 보내면 확인 카드가 와요. [✅ 기록]을 누르면 시트에 적혀요.</li>
 <li>같이 쓸 사람은 <code>/invite</code>로 초대하거나 봇을 단톡방에 넣어요.</li>
 </ol>
+<p>자세한 사용법은 <a href="/guide">사용 안내</a>를 봐 주세요.</p>
 <h2>알아 두세요</h2>
 <ul>
 <li>지금은 시험 운영(베타) 중이고 무료예요. 하루에 쓸 수 있는 양에 한도가 있어요.</li>
@@ -173,7 +178,109 @@ function terms(contact: string): string {
 	);
 }
 
+/** 봇의 버튼 이름: [✅ 기록] */
+const btn = (label: string) => `<b>[${escapeHtml(label)}]</b>`;
+
+function guide(contact: string): string {
+	const { photo, text } = DEFAULT_LIMITS;
+	return layout(
+		`${SERVICE} 사용 안내`,
+		`<p>${SERVICE}은 텔레그램으로 결제 문자나 영수증 사진을 보내면, 내용을 읽어 확인을 받은 뒤
+<b>내 구글 시트 가계부</b>에 적어 주는 봇이에요. 부부·가족이 함께 쓰도록 만들었어요.
+한국 카드사·은행 문자와 원화 영수증을 읽어요.</p>
+
+<p class="small">목차:
+<a href="#start">시작하기</a> ·
+<a href="#record">기록하기</a> ·
+<a href="#fix">고치고 지우기</a> ·
+<a href="#together">같이 쓰기</a> ·
+<a href="#sheet">시트 보는 법</a> ·
+<a href="#weekly">주간 보고서</a> ·
+<a href="#notes">알아 두세요</a> ·
+<a href="#leave">그만 쓰기·문의</a></p>
+
+<h2 id="start">1. 시작하기</h2>
+<ol>
+<li>텔레그램에서 봇과 대화를 열고 <code>/start</code>를 보내요.</li>
+<li>${btn("✨ 새로 만들기")}를 누르면 ${btn(fmt.COPY_TEMPLATE_LABEL)} 버튼이 와요. 누르고 구글 화면에서 [사본 만들기]를 누르면 내 구글 드라이브에 가계부가 생겨요.
+<br>이미 쓰는 구글 시트 가계부가 있으면 ${btn("📄 쓰던 가계부 사용")}을 눌러요.</li>
+<li>시트 오른쪽 위 [공유]에서 봇의 이메일을 <b>편집자</b>로 추가해요. 이메일은 ${btn(fmt.COPY_EMAIL_LABEL)}를 누르면 복사돼요.</li>
+<li>브라우저 주소창의 시트 주소를 복사해서 봇에게 보내요. "가계부 준비 완료!"가 오면 끝이에요.</li>
+</ol>
+<p class="small">공유를 빠뜨리면 "시트를 열 수 없어요"라고 답해요. 공유한 뒤 주소를 다시 보내 주세요.</p>
+
+<h2 id="record">2. 기록하기</h2>
+<ul>
+<li><b>카드 결제 문자</b>: 문자를 길게 눌러 복사한 뒤 그대로 붙여 넣어요.</li>
+<li><b>영수증 사진</b>: 사진을 보내요. 글씨가 잘 보이게 찍어 주세요.</li>
+<li><b>직접 쓰기</b>: "점심 김밥 12000"처럼 보내도 돼요.</li>
+<li><b>수입</b>: 은행 입금 문자나 "월급 380만원 들어왔어"처럼 보내면 수입으로 적어요.</li>
+</ul>
+<p>그러면 확인 카드(날짜·결제자·결제수단·가게·분류·금액)가 와요. 맞으면 ${btn("✅ 기록")}, 틀리면 ${btn("✏️ 수정")}을 누르고
+"분류는 육아야", "금액은 12,000원", "날짜는 11/29"처럼 고칠 내용을 보내요. 금액·날짜·분류가 빠졌으면 봇이 먼저 물어봐요.</p>
+<p>기록하면 오늘 쓴 돈 합계를 알려 줘요. 같은 날 같은 금액이 이미 있으면 두 번 적지 않도록 한 번 더 물어봐요.
+카드 승인취소 문자를 보내면 원래 기록을 지울지, 마이너스로 적을지 골라요.</p>
+
+<h2 id="fix">3. 고치고 지우기</h2>
+<ul>
+<li>방금 기록한 것이 틀렸으면 답장의 ${btn(fmt.UNDO_LABEL)}를 눌러요.</li>
+<li>지난 기록은 <code>/delete</code>를 보내면 최근 10건이 나와요. 골라서 지워요.</li>
+<li>시트에서 직접 고치거나 지워도 돼요.</li>
+<li>봇이 문자를 잘못 읽었으면 ${btn(fmt.WRONG_READ_LABEL)}를 눌러 운영자에게 알려 주세요.
+금액·가게·이름·카드번호는 가린 <b>형식</b>만 보내고, 보내기 전에 보여 드려요.</li>
+</ul>
+
+<h2 id="together">4. 부부가 같이 쓰기</h2>
+<ul>
+<li><b>단톡방</b>: 부부 단톡방(또는 가계부 전용 방)에 봇을 초대해요. 처음 쓰는 분이 메시지를 보내면, 가계부를 만든 분에게
+${btn("✅ 멤버로 추가")} ${btn("❌ 거절")} 버튼이 가요.</li>
+<li><b>1:1 대화</b>: 가계부를 만든 분이 <code>/invite</code>를 보내면 초대 링크가 와요. 배우자에게 보내면 링크를 누르는 것만으로 멤버가 돼요(한 번만, 7일 동안).</li>
+<li>멤버는 다른 대화방에서도 <code>/start</code>를 보내면 ${btn("🏠 ○○님의 가계부를 여기서 쓰기")}로 같은 가계부를 쓸 수 있어요.</li>
+<li>시트의 결제자 이름은 텔레그램 이름을 써요. 바꾸려면 <code>/name 새이름</code>을 보내요.</li>
+</ul>
+
+<h2 id="sheet">5. 시트 보는 법</h2>
+<table>
+<tr><th>탭</th><th>내용</th></tr>
+<tr><td><code>지출내역</code></td><td>봇이 적는 지출 원본. 한 줄이 결제 한 건이에요.</td></tr>
+<tr><td><code>수입내역</code></td><td>수입 원본. 첫 수입 때 생겨요.</td></tr>
+<tr><td>달 탭 (예: <code>2026-12</code>)</td><td>보기 좋게 정리된 그달 가계부. 새 달 첫 기록 때 <code>가계부 양식</code> 탭을 복사해서 만들어요.</td></tr>
+<tr><td><code>분류표</code></td><td>봇이 쓰는 분류(장보기 등)와 가계부 분류(식비 등)의 대응. 고쳐도 돼요.</td></tr>
+<tr><td><code>출력설정</code></td><td>달 탭에 어떻게 옮길지 정하는 표. 결제자를 남편·아내로 바꿔 적는 칸이 있어요.</td></tr>
+</table>
+<ul>
+<li><code>출력설정</code>의 <code>{멤버1}</code>은 가계부를 만든 분, <code>{멤버2}</code>는 그다음 들어온 분이에요. 처음엔 멤버1 → 남편, 멤버2 → 아내로 되어 있으니 반대면 바꿔 주세요.</li>
+<li><code>출력설정</code>이나 <code>분류표</code>를 고친 뒤 <code>/sync</code>를 보내면 달 탭을 다시 정리해요.</li>
+<li>봇은 직접 만드신 다른 탭은 건드리지 않아요. 달 탭에서도 메모 칸에 "같이장부"라고 적힌 줄만 고쳐요.</li>
+<li>다른 시트로 바꾸려면 <code>/sheet</code>를 보내요(가계부를 만든 분만).</li>
+</ul>
+
+<h2 id="weekly">6. 주간 보고서</h2>
+<p>일요일 아침 9시쯤 지난주 지출 요약(합계, 분류별, 지난주와 비교)을 보내 드려요. 가계부마다 한 곳에 보내고,
+단톡방이 있으면 단톡방으로 가요. 아무 때나 <code>/weekly</code>를 보내도 돼요.</p>
+
+<h2 id="notes">7. 알아 두세요</h2>
+<ul>
+<li>지금은 시험 운영(베타) 중이고 무료예요.</li>
+<li>AI가 잘못 읽을 수 있어요. 확인 카드를 꼭 보고 ${btn("✅ 기록")}을 눌러 주세요.</li>
+<li>비용을 지키려고 하루에 가계부마다 영수증 사진 ${photo}장, 글 ${text}건까지 읽어요. 넘으면 다음 날 다시 보내 주세요.</li>
+<li>${MAX_TEXT.toLocaleString("ko-KR")}자가 넘는 긴 글은 읽지 않아요.</li>
+<li>결제 문자 원문은 저장하지 않아요. 자세한 내용은 <a href="/privacy">개인정보 처리방침</a>을 봐 주세요.</li>
+<li>명령 목록은 언제든 <code>/help</code>로 볼 수 있어요.</li>
+</ul>
+
+<h2 id="leave">8. 그만 쓰기·문의</h2>
+<ul>
+<li><code>/leave</code>: 가계부를 만든 분은 ${btn(fmt.LEAVE_OWNER_LABEL)}로 같이장부에 저장된 연결·멤버를 지우고, 멤버는 ${btn(fmt.LEAVE_MEMBER_LABEL)}로 혼자 빠져요.
+구글 시트와 기록은 그대로 남으니, 시트 [공유]에서 봇 이메일도 지워 주세요.</li>
+<li>의견이나 불편한 점은 <code>/feedback 내용</code>으로 보내 주세요.</li>
+</ul>
+<p>문의: ${contact}</p>`,
+	);
+}
+
 const PAGES: Record<string, (contact: string) => string> = {
+	"/guide": guide,
 	"/about": about,
 	"/privacy": privacy,
 	"/terms": terms,

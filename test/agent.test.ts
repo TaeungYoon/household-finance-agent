@@ -84,6 +84,17 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 		expect(other.text).toContain("/sheet");
 		expect(other.text).not.toContain("/report");
 	});
+	it("/help·첫 인사: 사용 안내 주소가 있으면 [📖 사용 안내] 링크, 없으면 없음", async () => {
+		const h = await Harness.create();
+		expect((await h.say({ command: "help" })).links).toBeUndefined();
+		expect((await h.say({ command: "start" })).links).toBeUndefined();
+		h.agent = h.makeAgent(h.llm, undefined, {}, undefined, {
+			guideUrl: "https://bot.example.dev/guide",
+		});
+		const guide = [{ label: "📖 사용 안내", url: "https://bot.example.dev/guide" }];
+		expect((await h.say({ command: "help" })).links).toEqual(guide);
+		expect((await h.say({ command: "start" })).links).toEqual(guide);
+	});
 	it("첫 인사에 한국 전용 안내 (G5-2)", async () => {
 		const h = await Harness.create();
 		expect((await h.say({ command: "start" })).text).toContain("원화 영수증");

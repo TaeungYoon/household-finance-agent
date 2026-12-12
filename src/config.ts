@@ -54,5 +54,11 @@ export function parseLimit(raw: string | undefined, label: string): number {
 	return Number(text);
 }
 
+/** 공개 주소 → 사용 안내 주소. https:// 주소가 아니면(비었거나 공백) 버튼을 붙이지 않음 */
+export function guideUrlOf(raw: string | undefined): string | undefined {
+	const base = (raw ?? "").trim().replace(/\/+$/, "");
+	return /^https:\/\/[^\s/]+$/.test(base) ? `${base}/guide` : undefined;
+}
+
 /** 비상 스위치 (G3) */
 export const isPaused = (raw: string | undefined) => (raw ?? "").trim().toLowerCase() === "on";
