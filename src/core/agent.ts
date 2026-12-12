@@ -172,6 +172,11 @@ export class Agent {
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
 		const h = await this.members.resolve(msg.chatKey, data, msg.userKey);
 		pruneDrafts(data, this.now().getTime());
+		if (h && msg.group && !data.groupMarked) {
+			// 주간 보고서는 단톡방 먼저 (G3-2b). 채팅방마다 한 번만 기록
+			await this.deps.households.markGroup(msg.chatKey);
+			data.groupMarked = true;
+		}
 		const [kind = "", target = ""] = (msg.action ?? "").split(/:(.*)/s);
 
 		// 초대 링크 (/start join_코드)
@@ -254,6 +259,27 @@ export class Agent {
 	): Promise<{ reply: Reply; week: string } | null> {
 		await this.members.resolve(chatKey, data);
 		if (!data.link) return null;
+		return this.buildWeekly(data);
+	}
+
+	/**
+	 * 일요일 알람의 주간 보고서 (G3-2b). 가구당 한 곳(단톡방 먼저)에만 보냅니다.
+	 * 시트가 없거나, 이 가구의 보고서 채팅방이 아니거나, lastSent(마지막으로 보낸 주)와 같은 주면 null.
+	 * 시트를 읽기 전에 확인하므로 보내지 않는 채팅방은 시트 요청을 쓰지 않습니다.
+	 */
+	async scheduledWeeklyReport(
+		chatKey: string,
+		data: ChatData,
+		lastSent?: string,
+	): Promise<{ reply: Reply; week: string } | null> {
+		if (lastWeek(this.clock().date).end === lastSent) return null; // 알람 재시도
+		const h = await this.members.resolve(chatKey, data);
+		if (!h || !data.link) return null;
+		if ((await this.deps.households.reportChat(h.id)) !== chatKey) return null;
+		return this.buildWeekly(data);
+	}
+
+	private async buildWeekly(data: ChatData): Promise<{ reply: Reply; week: string }> {
 		const today = this.clock().date;
 		const range = lastWeek(today);
 		let records: LedgerRecord[];

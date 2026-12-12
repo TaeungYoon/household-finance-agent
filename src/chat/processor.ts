@@ -8,12 +8,17 @@
  * - 처리를 시작할 때 줄의 입력에 "시작함" 표시를 남깁니다. 처리 도중 객체가 재시작되어 같은 입력이 다시
  *   오면, 시트에 이미 기록됐을 수 있으므로 다시 처리하지 않고 확인을 부탁합니다 (중복 기록 방지).
  *
+ * - weeklyTick(): 주간 보고서 알람 (G3-2b). 시트가 연결된 채팅방은 다음 일요일 9:00~9:10(채팅방마다 정해진
+ *   시각)에 스스로 깨어나 보고서를 보냅니다. 예약 실행이 모든 채팅방을 한꺼번에 부르지 않으므로
+ *   채팅방 수에 제한이 없고, 구글 시트 요청도 10분에 나뉩니다. 보내는 곳은 가구당 한 곳(단톡방 먼저).
+ *
  * 창구(텔레그램)와 저장소(Durable Object storage)는 인터페이스로 받아서 테스트에서 가짜로 바꿔 끼웁니다.
  */
 import { type Agent, type ChatData, migrateChat } from "../core/agent.ts";
 import type { LLMImage } from "../core/llm/base.ts";
 import * as fmt from "../core/formatter.ts";
 import type { IncomingMessage, Reply } from "../core/types.ts";
+import { nextWeeklyAt } from "../core/weekly.ts";
 
 /** 줄에 넣는 입력. 사진은 크기가 커서 저장하지 않고, 창구의 파일 참조만 저장합니다. */
 export type QueuedMessage = Omit<IncomingMessage, "image"> & {
@@ -42,7 +47,8 @@ export interface KeyValue {
 const QUEUE = "queue";
 const CHAT = "chat";
 const PROCESSING = "processing";
-const REGISTERED = "registered"; // 주간 보고서 채팅방 목록에 등록함 (F2)
+const CHAT_KEY = "chatKey"; // 이 채팅방의 키. 시트가 연결된 뒤에 저장 (주간 보고서 알람, G3-2b)
+const WEEKLY_AT = "weeklyAt"; // 다음 주간 보고서 시각 (ms)
 const WEEKLY_SENT = "weeklySent"; // 마지막으로 보낸 주간 보고서의 주(토요일 날짜)
 
 export class ChatProcessor {
@@ -53,8 +59,6 @@ export class ChatProcessor {
 		private readonly options: {
 			progressEveryMs?: number;
 			log?: (message: string) => void;
-			/** 시트가 연결된 채팅방을 처음 처리할 때 한 번 (주간 보고서 채팅방 등록, F2) */
-			onLinkedChat?: (chatKey: string) => Promise<void>;
 		} = {},
 	) {}
 
@@ -125,7 +129,8 @@ export class ChatProcessor {
 			const chat = await this.loadChat();
 			replies = await this.agent.handle(message, chat);
 			await this.storage.put(CHAT, chat);
-			if (chat.link) await this.register(item.chatKey);
+			if (chat.link && (await this.storage.get<string>(CHAT_KEY)) !== item.chatKey)
+				await this.storage.put(CHAT_KEY, item.chatKey); // 이제 주간 보고서 알람을 걸 수 있음
 		} catch (error) {
 			// 예상하지 못한 오류: 원인 종류만 남기고(결제 내용 없음) 사용자에게는 안내
 			this.options.log?.(
@@ -138,25 +143,46 @@ export class ChatProcessor {
 		await this.reply(item, replies);
 	}
 
-	/** 주간 보고서 채팅방 등록 (한 번만). 실패해도 메시지 처리에는 영향 없음 */
-	private async register(chatKey: string): Promise<void> {
-		if (!this.options.onLinkedChat || (await this.storage.get<boolean>(REGISTERED))) return;
-		try {
-			await this.options.onLinkedChat(chatKey);
-			await this.storage.put(REGISTERED, true);
-		} catch (error) {
-			this.options.log?.(`채팅방 등록 실패: ${(error as Error).name}`);
-		}
+	/** 아직 처리하지 않은 입력이 있는지 (알람을 바로 다시 걸지 정할 때) */
+	async hasQueued(): Promise<boolean> {
+		return ((await this.storage.get<QueuedMessage[]>(QUEUE)) ?? []).length > 0;
 	}
 
 	/**
-	 * 주간 보고서 보내기 (예약 실행, F2). 시트가 연결되지 않았거나 이미 보낸 주면 보내지 않음.
-	 * 보냈으면 true
+	 * 주간 보고서 알람 (G3-2b, 알람에서 호출). 보낼 시각이 지났으면 보내고, 다음에 깨어날 시각을 돌려줍니다.
+	 * 시트를 연결한 적이 없는 채팅방이면 null (알람을 걸지 않음). 처음이면 시각만 정합니다.
+	 * 보내다 실패해도 다음 주 알람은 겁니다 (같은 오류로 알람이 계속 다시 실행되지 않게).
+	 */
+	async weeklyTick(nowMs: number): Promise<number | null> {
+		const chatKey = await this.storage.get<string>(CHAT_KEY);
+		if (!chatKey) return null;
+		const at = await this.storage.get<number>(WEEKLY_AT);
+		if (at != null && at > nowMs) return at;
+		if (at != null) {
+			try {
+				await this.sendWeekly(chatKey);
+			} catch (error) {
+				this.options.log?.(
+					`주간 보고서 실패: ${(error as Error).name}: ${String((error as Error).message).slice(0, 200)}`,
+				);
+			}
+		}
+		const next = nextWeeklyAt(chatKey, nowMs);
+		await this.storage.put(WEEKLY_AT, next);
+		return next;
+	}
+
+	/**
+	 * 주간 보고서 보내기 (F2). 시트가 연결되지 않았거나, 가구의 보고서 채팅방이 아니거나(G3-2b),
+	 * 이미 보낸 주면 보내지 않음. 보냈으면 true
 	 */
 	async sendWeekly(chatKey: string): Promise<boolean> {
-		const report = await this.agent.weeklyReport(chatKey, await this.loadChat());
+		const report = await this.agent.scheduledWeeklyReport(
+			chatKey,
+			await this.loadChat(),
+			await this.storage.get<string>(WEEKLY_SENT),
+		);
 		if (!report) return false;
-		if ((await this.storage.get<string>(WEEKLY_SENT)) === report.week) return false; // 예약 실행 재시도
 		await this.channel.send(chatKey, report.reply);
 		await this.storage.put(WEEKLY_SENT, report.week);
 		return true;

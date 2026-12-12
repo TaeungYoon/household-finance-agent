@@ -1,10 +1,19 @@
 /** 주간 보고서 (F2): 기간 계산, 요약, 문구, AI 한마디 */
 import { describe, expect, it } from "vite-plus/test";
+import { emptyChat } from "../src/core/agent.ts";
 import * as fmt from "../src/core/formatter.ts";
+import { MemoryHouseholdStore } from "../src/core/households.ts";
 import type { LedgerRecord } from "../src/core/ledger.ts";
 import { type LLMClient, type LLMResult, LLMUnavailable } from "../src/core/llm/base.ts";
-import { lastWeek, summarizeWeek, weeklyComment } from "../src/core/weekly.ts";
-import { sendWeeklyReports } from "../src/chat/registry.ts";
+import {
+	lastWeek,
+	nextWeeklyAt,
+	summarizeWeek,
+	WEEKLY_SPREAD_MS,
+	weeklyComment,
+	weeklyOffset,
+} from "../src/core/weekly.ts";
+import { CHAT, Harness } from "./harness.ts";
 
 let row = 1;
 const rec = (date: string, category: string, amount: number, payer = "철수"): LedgerRecord => ({
@@ -128,19 +137,74 @@ describe("AI 한마디", () => {
 	});
 });
 
-describe("예약 실행", () => {
-	it("등록된 채팅방마다 보내고, 하나가 실패해도 계속", async () => {
-		const logs: string[] = [];
-		const sentTo: string[] = [];
-		const sent = await sendWeeklyReports(
-			{ add: async () => {}, list: async () => ["telegram:-1", "telegram:-2", "telegram:-3"] },
-			async (chat) => {
-				if (chat === "telegram:-2") throw new Error("시트 오류");
-				sentTo.push(chat);
-			},
-			(m) => logs.push(m),
+describe("보내는 곳 (G3-2b)", () => {
+	it("단톡방 먼저, 없으면 먼저 연결한 채팅방 (메모리 저장소, D1은 households.test)", async () => {
+		const store = new MemoryHouseholdStore();
+		const h = await store.create({ owner: "telegram:5", members: {}, link: null });
+		expect(await store.reportChat(h.id)).toBeNull();
+		await store.attachChat(h.id, "telegram:5");
+		await store.attachChat(h.id, "telegram:6");
+		expect(await store.reportChat(h.id)).toBe("telegram:5");
+		await store.attachChat(h.id, "telegram:-55");
+		await store.markGroup("telegram:-55");
+		expect(await store.reportChat(h.id)).toBe("telegram:-55");
+		const other = await store.create({ owner: "x", members: {}, link: null });
+		await store.attachChat(other.id, "telegram:-55");
+		expect(await store.reportChat(h.id)).toBe("telegram:5");
+	});
+	it("단톡방 메시지를 처리하면 단톡방으로 기록 (채팅방마다 한 번)", async () => {
+		const h = await Harness.create();
+		await h.link(); // 테스트 도구는 단톡방(group) 메시지로 보냄
+		expect(h.households.groups.has(CHAT)).toBe(true);
+		let marked = 0;
+		h.households.markGroup = async () => {
+			marked++;
+		};
+		await h.send({ text: "안녕" });
+		expect(marked).toBe(0);
+		expect(h.data.groupMarked).toBe(true);
+	});
+	it("보고서 채팅방이 아니거나 이미 보낸 주면 시트를 읽지 않고 null", async () => {
+		const h = await Harness.create();
+		await h.link();
+		const household = [...h.households.households.keys()][0];
+		await h.households.attachChat(household, "telegram:-777");
+		await h.households.markGroup("telegram:-777");
+		h.api.reads = [];
+		// 둘 다 단톡방이면 먼저 연결한 CHAT
+		expect(await h.agent.scheduledWeeklyReport("telegram:-777", emptyChat())).toBeNull();
+		const week = lastWeek("2025-11-30").end;
+		expect(await h.agent.scheduledWeeklyReport(CHAT, h.data, week)).toBeNull();
+		expect(h.api.reads).toEqual([]);
+		expect(await h.agent.scheduledWeeklyReport(CHAT, h.data)).not.toBeNull();
+	});
+});
+
+describe("보내는 시각 (G3-2b)", () => {
+	const SUNDAY_9 = Date.parse("2025-12-07T00:00:00Z"); // 서울 12/7(일) 09:00
+
+	it("다음 일요일 9:00~9:10(서울) 사이, 채팅방마다 다르고 매주 같음", () => {
+		const now = Date.parse("2025-12-03T05:00:00Z"); // 수요일
+		const times = ["telegram:-1", "telegram:-2", "telegram:-100123", "telegram:111"].map((c) =>
+			nextWeeklyAt(c, now),
 		);
-		expect([sent, sentTo]).toEqual([2, ["telegram:-1", "telegram:-3"]]);
-		expect(logs[0]).toContain("주간 보고서 실패");
+		for (const t of times) {
+			expect(t).toBeGreaterThanOrEqual(SUNDAY_9);
+			expect(t).toBeLessThan(SUNDAY_9 + WEEKLY_SPREAD_MS);
+			expect((t - SUNDAY_9) % 1000).toBe(0);
+		}
+		expect(new Set(times).size).toBeGreaterThan(1);
+		expect(nextWeeklyAt("telegram:-1", now)).toBe(times[0]);
+	});
+	it("그 시각이 지났거나 딱 그 시각이면 다음 주", () => {
+		const chat = "telegram:-100123";
+		const at = SUNDAY_9 + weeklyOffset(chat);
+		expect(nextWeeklyAt(chat, at - 1)).toBe(at);
+		expect(nextWeeklyAt(chat, at)).toBe(at + 7 * 86_400_000);
+		expect(nextWeeklyAt(chat, at + 60_000)).toBe(at + 7 * 86_400_000);
+		// 해가 바뀌어도 일요일: 2027-01-03(일)
+		const newYear = nextWeeklyAt(chat, Date.parse("2026-12-31T00:00:00Z"));
+		expect(new Date(newYear + 9 * 3_600_000).getUTCDay()).toBe(0);
+		expect(new Date(newYear + 9 * 3_600_000).toISOString()).toMatch(/^2027-01-03T09:0/);
 	});
 });

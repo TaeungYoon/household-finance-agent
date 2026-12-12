@@ -39,6 +39,10 @@ export interface HouseholdStore {
 	setLink(householdId: string, link: ChatLink): Promise<void>;
 	/** 멤버 추가 (이미 있으면 이름만 바꿈) */
 	addMember(householdId: string, userKey: string, name: string): Promise<void>;
+	/** 이 채팅방이 단톡방이라고 기록 (주간 보고서 보낼 곳 고르기, G3-2b) */
+	markGroup(chatKey: string): Promise<void>;
+	/** 주간 보고서를 보낼 채팅방 하나: 단톡방 먼저, 그다음 먼저 연결된 채팅방 (G3-2b). 없으면 null */
+	reportChat(householdId: string): Promise<string | null>;
 }
 
 /** 이름이 겹치면 숫자를 붙임 (사람별 합계가 섞이지 않게) */
@@ -55,7 +59,9 @@ export function uniqueName(members: Record<string, string>, userKey: string, nam
 /** 메모리 안의 가구 저장소 (테스트용, 결과는 D1 저장소와 같아야 함) */
 export class MemoryHouseholdStore implements HouseholdStore {
 	households = new Map<string, Household>();
+	/** 채팅방 → 가구 (넣은 순서 = 연결한 순서) */
 	chats = new Map<string, string>();
+	groups = new Set<string>();
 	invites = new Map<string, { householdId: string; expiresAt: string; usedBy?: string }>();
 	private seq = 0;
 
@@ -102,6 +108,7 @@ export class MemoryHouseholdStore implements HouseholdStore {
 	}
 
 	async attachChat(householdId: string, chatKey: string) {
+		this.chats.delete(chatKey); // 다시 연결하면 연결 시각이 바뀜 (D1과 같게)
 		this.chats.set(chatKey, householdId);
 	}
 
@@ -113,5 +120,14 @@ export class MemoryHouseholdStore implements HouseholdStore {
 
 	async addMember(householdId: string, userKey: string, name: string) {
 		this.households.get(householdId)!.members[userKey] = name;
+	}
+
+	async markGroup(chatKey: string) {
+		this.groups.add(chatKey);
+	}
+
+	async reportChat(householdId: string) {
+		const chats = [...this.chats].filter(([, h]) => h === householdId).map(([chat]) => chat);
+		return chats.find((chat) => this.groups.has(chat)) ?? chats[0] ?? null;
 	}
 }

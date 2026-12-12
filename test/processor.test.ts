@@ -185,38 +185,53 @@ describe("채팅방 처리기", () => {
 	});
 });
 
-describe("주간 보고서 보내기·채팅방 등록 (F2)", () => {
-	it("시트가 연결된 채팅방을 한 번만 등록", async () => {
+describe("주간 보고서 알람 (F2, G3-2b)", () => {
+	/** 2025-11-30(일) 18:05 서울 → 다음 보고서는 12/7(일) 9:00~9:10 */
+	const NEXT_SUNDAY_9 = Date.parse("2025-12-07T00:00:00Z");
+
+	it("시트를 연결한 뒤에야 알람을 걸고, 다음 일요일 9:00~9:10 사이", async () => {
 		const h = await Harness.create(new FakeLLM(await loadSampleExpectations()));
-		const registered: string[] = [];
-		const kv = new MemoryKV();
-		const processor = new ChatProcessor(h.agent, new FakeChannel(), kv, {
-			onLinkedChat: async (chat) => {
-				registered.push(chat);
-			},
-		});
+		const processor = new ChatProcessor(h.agent, new FakeChannel(), new MemoryKV());
 		const run = async (item: Omit<QueuedMessage, "chatKey" | "userKey">) => {
 			await processor.receive({ chatKey: CHAT, userKey: CHEOLSU, ...item });
 			await processor.drain();
 		};
 		await run({ command: "start" }); // 아직 연결 전
-		expect(registered).toEqual([]);
-		await run({ action: "onboard:new" });
-		await run({
-			text: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit",
-		});
-		await run({ text: sample("card_mcdonalds.txt") });
-		expect(registered).toEqual([CHAT]);
-	});
-	it("같은 주는 한 번만 보내고, 시트가 없으면 안 보냄", async () => {
-		const { channel, processor } = await setup();
-		expect(await processor.sendWeekly(CHAT)).toBe(true);
-		expect(channel.sent.at(-1)!.text).toContain("📊 주간 가계부 (11/23 일 ~ 11/29 토)");
-		expect(await processor.sendWeekly(CHAT)).toBe(false); // 예약 실행 재시도
-		expect(channel.sent).toHaveLength(1);
+		expect(await processor.weeklyTick(h.at.getTime())).toBeNull();
 
-		const h = await Harness.create(new FakeLLM(await loadSampleExpectations()));
-		const empty = new ChatProcessor(h.agent, new FakeChannel(), new MemoryKV());
-		expect(await empty.sendWeekly(CHAT)).toBe(false);
+		const { processor: linked, h: h2 } = await setup();
+		const at = (await linked.weeklyTick(h2.at.getTime()))!;
+		expect(at).toBeGreaterThanOrEqual(NEXT_SUNDAY_9);
+		expect(at).toBeLessThan(NEXT_SUNDAY_9 + 10 * 60_000);
+		expect(await linked.weeklyTick(h2.at.getTime() + 60_000)).toBe(at); // 그 전에는 같은 시각
+	});
+	it("시각이 되면 보내고 다음 주 알람, 같은 주는 한 번만", async () => {
+		const { h, channel, processor } = await setup();
+		const at = (await processor.weeklyTick(h.at.getTime()))!;
+		h.at = new Date(at);
+		const next = await processor.weeklyTick(at);
+		expect(channel.sent.at(-1)!.text).toContain("📊 주간 가계부 (11/30 일 ~ 12/6 토)");
+		expect(next).toBe(at + 7 * 86_400_000);
+		expect(await processor.sendWeekly(CHAT)).toBe(false); // 알람 재시도: 같은 주
+		expect(channel.sent).toHaveLength(1);
+	});
+	it("보내다 실패해도 다음 주 알람은 걸림", async () => {
+		const { h, channel, processor } = await setup();
+		const at = (await processor.weeklyTick(h.at.getTime()))!;
+		h.at = new Date(at);
+		channel.send = async () => {
+			throw new Error("텔레그램 오류");
+		};
+		expect(await processor.weeklyTick(at)).toBe(at + 7 * 86_400_000);
+	});
+	it("가구당 한 곳: 단톡방이 있으면 1:1 채팅방에는 안 보냄", async () => {
+		const { h, processor } = await setup(); // 단톡방 CHAT
+		const DM = CHEOLSU; // 철수의 1:1 채팅방 (같은 가구)
+		const household = [...h.households.households.keys()][0];
+		await h.households.attachChat(household, DM); // 나중에 연결한 1:1 (다른 채팅방에서 쓰기)
+		const dm = new ChatProcessor(h.agent, new FakeChannel(), new MemoryKV());
+		expect(await h.households.reportChat(household)).toBe(CHAT);
+		expect(await dm.sendWeekly(DM)).toBe(false);
+		expect(await processor.sendWeekly(CHAT)).toBe(true);
 	});
 });

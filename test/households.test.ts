@@ -156,4 +156,21 @@ describe("D1 가구 저장소", () => {
 			store.create({ owner: "z", members: {}, link: { ...LINK, sheetId: "d1-sheet-c" } }),
 		).rejects.toThrow();
 	});
+
+	it("주간 보고서 채팅방: 단톡방 먼저, 없으면 먼저 연결한 채팅방 (G3-2b)", async () => {
+		let t = Date.parse("2025-12-01T00:00:00Z");
+		const store = new D1HouseholdStore(db(), () => new Date((t += 1000)));
+		const h = await store.create({ owner: "telegram:5", members: {}, link: null });
+		expect(await store.reportChat(h.id)).toBeNull();
+		await store.attachChat(h.id, "telegram:5");
+		await store.attachChat(h.id, "telegram:6");
+		expect(await store.reportChat(h.id)).toBe("telegram:5");
+		await store.attachChat(h.id, "telegram:-55");
+		await store.markGroup("telegram:-55");
+		await store.markGroup("telegram:-55"); // 두 번 기록해도 됨
+		expect(await store.reportChat(h.id)).toBe("telegram:-55");
+		const other = await store.create({ owner: "x", members: {}, link: null });
+		await store.attachChat(other.id, "telegram:-55"); // 단톡방이 다른 가구로 옮겨감
+		expect(await store.reportChat(h.id)).toBe("telegram:5");
+	});
 });

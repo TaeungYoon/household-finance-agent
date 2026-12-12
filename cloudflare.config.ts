@@ -19,7 +19,8 @@ export default defineConfig(({ mode }) => {
 			exports: {
 				ChatRoom: exports.durableObject({ storage: "sqlite" }),
 			},
-			// 주간 보고서 (F2): 일요일 0시 UTC = 서울 일요일 오전 9시
+			// 예약 실행: 일요일 0시 UTC(서울 9시)에 하루 한도 기록 정리 (G3).
+			// 주간 보고서는 G3-2b부터 채팅방마다 알람으로 보냄 (ChatRoom.alarm)
 			triggers: [triggers.scheduled({ schedule: "0 0 * * SUN" })],
 			env: {
 				// "staging"이면 시험용 (첫 화면에 표시)

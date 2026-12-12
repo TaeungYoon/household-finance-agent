@@ -21,6 +21,32 @@ export function lastWeek(today: string): WeekRange {
 	return { start: addDays(end, -6), end };
 }
 
+const WEEK_MS = 7 * 86_400_000;
+/** 기준 일요일 09:00 서울 (= 1970-01-04 일요일 00:00 UTC). 서울은 서머타임이 없어 늘 UTC+9 */
+const SUNDAY_9AM_SEOUL = Date.UTC(1970, 0, 4);
+/** 채팅방마다 보내는 시각을 이만큼 안에서 나눔 (구글 시트 분당 읽기 60회 한도, G3-2b) */
+export const WEEKLY_SPREAD_MS = 10 * 60_000;
+
+/** 채팅방 키 → 0 이상 WEEKLY_SPREAD_MS 미만 (초 단위, 매주 같음). FNV-1a 해시 */
+export function weeklyOffset(chatKey: string): number {
+	let hash = 0x811c9dc5;
+	for (const ch of chatKey) {
+		hash ^= ch.codePointAt(0)!;
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+	return (hash % (WEEKLY_SPREAD_MS / 1000)) * 1000;
+}
+
+/**
+ * 이 채팅방의 다음 주간 보고서 시각 (ms, G3-2b): 일요일 9:00~9:10(서울) 사이에서 채팅방마다 정해진 시각.
+ * 지금보다 뒤의 가장 가까운 시각을 돌려줍니다.
+ */
+export function nextWeeklyAt(chatKey: string, nowMs: number): number {
+	const base = SUNDAY_9AM_SEOUL + weeklyOffset(chatKey);
+	const at = base + Math.floor((nowMs - base) / WEEK_MS) * WEEK_MS;
+	return at > nowMs ? at : at + WEEK_MS;
+}
+
 export interface CategoryLine {
 	name: string;
 	amount: number;
