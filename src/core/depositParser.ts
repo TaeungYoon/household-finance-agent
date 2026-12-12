@@ -14,7 +14,7 @@
 import { inferYear, ISSUERS } from "./cardParser.ts";
 
 /** 문자 머리의 은행 표기 → 시트에 쓸 이름. 카드사 목록(ISSUERS)보다 먼저 봅니다 */
-const BANKS: [string, string][] = [
+export const BANKS: [string, string][] = [
 	["[KB]", "국민"],
 	["[NH]", "농협"],
 	["IBK", "기업"],

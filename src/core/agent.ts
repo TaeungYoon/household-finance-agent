@@ -37,6 +37,7 @@ import {
 	parseDraft,
 	updateDraft,
 } from "./models.ts";
+import { Feedback, type InboxStore, looksLikeMessage, maskFormat } from "./feedback.ts";
 import type { HouseholdStore } from "./households.ts";
 import { Membership } from "./members.ts";
 import { type AiKind, DEFAULT_LIMITS, type Limits, type QuotaStore, takeQuota } from "./quota.ts";
@@ -74,6 +75,10 @@ export interface AgentDeps {
 	paused?: boolean;
 	/** 주간 보고서 AI 한마디용 (F2). 없으면 한마디 없이 보냄 */
 	commentLlm?: LLMClient;
+	/** 운영자 받은 편지함: 가린 문자 형식·의견 (G5-1). 없으면 [잘못 읽었어요]·/feedback 안 됨 */
+	inbox?: InboxStore;
+	/** 운영자 1:1 알림 (G5-1, 창구가 정함) */
+	notify?: (userKey: string, text: string) => Promise<void>;
 	now?: () => Date;
 	newId?: () => string;
 	/** 예상하지 못한 오류 기록 (결제 내용은 넣지 않음) */
@@ -86,6 +91,11 @@ const ASK_ORDER = ["amount", "date", "category"] as const;
 const incomeOf = (p: PendingDraft) => p.incomeCategories ?? [...DEFAULT_INCOME_CATEGORIES];
 /** 이 초안의 분류 버튼 목록: 지출이면 지출 분류, 수입이면 수입 분류 */
 const choicesOf = (p: PendingDraft) => (p.draft.kind === "income" ? incomeOf(p) : p.categories);
+/** 운영자에게 보낼 메모용 입력 종류 (G5-1) */
+const sourceName = (p: PendingDraft) =>
+	({ card_text: "카드 문자", deposit_text: "입금 문자", text: "그 밖의 글", receipt: "사진" })[
+		p.trace?.source ?? "text"
+	];
 /** 사용자 수정 반영 뒤 정리 (지출·수입 분류표 기준) */
 const tidy = (p: PendingDraft, d: ExpenseDraft) => normalize(d, p.categories, incomeOf(p));
 
@@ -94,6 +104,7 @@ export class Agent {
 	private readonly newId: () => string;
 	private readonly members: Membership;
 	private readonly limits: Limits;
+	private readonly feedback: Feedback;
 
 	constructor(private readonly deps: AgentDeps) {
 		this.now = deps.now ?? (() => new Date());
@@ -104,6 +115,14 @@ export class Agent {
 			betaUsers: deps.allowedUsers,
 			inviteLink: deps.inviteLink,
 			now: this.now,
+			log: deps.log,
+		});
+		this.feedback = new Feedback({
+			inbox: deps.inbox,
+			notify: deps.notify,
+			admins: deps.admins,
+			now: () => this.clock(),
+			newId: () => this.newId(),
 			log: deps.log,
 		});
 	}
@@ -195,6 +214,16 @@ export class Agent {
 			return [
 				this.deps.admins.includes(msg.userKey) ? await this.report() : { text: fmt.ADMIN_ONLY },
 			];
+		// 운영자에게 보내기 (G5-1): 가계부 연결 전에도 됨
+		if (msg.command && msg.command !== "feedback") data.awaitingFeedback = false;
+		if (msg.command === "inbox") return [await this.feedback.list(msg.userKey)];
+		if (msg.command === "feedback") return [await this.feedback.command(msg, payer, data)];
+		if (kind === "fb" || kind === "fbok" || kind === "fbno") {
+			if (kind === "fbno") data.awaitingFeedback = false;
+			return [await this.feedback.onAction(kind, target, data)];
+		}
+		if (data.awaitingFeedback && msg.text && !msg.action)
+			return [await this.feedback.opinion(msg.text, payer, data)];
 		if (!h || !data.link) {
 			// 가구가 없는 채팅방: 연결 안내·시트 주소 받기만
 			if (kind === "onboard") {
@@ -372,9 +401,11 @@ export class Agent {
 		// 규칙으로 읽은 카드·입금 문자만 card_text·deposit_text (금액 없는 글도 "규칙"으로 처리되지만 지출이 아니므로 text)
 		if (source === "text" && result.model.startsWith("규칙") && result.draft.is_expense)
 			source = result.draft.kind === "income" ? "deposit_text" : "card_text";
+		const masked = looksLikeMessage(msg.text) ? maskFormat(msg.text) : undefined; // G5-1, 원문은 안 남김
 		if (!result.draft.is_expense) {
 			await this.early(msg.chatKey, "not_expense", source, result.elapsedSeconds, result.model);
-			return { text: fmt.NOT_EXPENSE }; // EX-01
+			// EX-01. 숫자가 있는 글(문자처럼 보임)이면 [잘못 읽었어요]
+			return { text: fmt.NOT_EXPENSE, choices: this.feedback.offer(data, masked, "못 알아들음") };
 		}
 		const pending: PendingDraft = {
 			draftId: this.newId(),
@@ -396,6 +427,7 @@ export class Agent {
 				inputTokens: result.inputTokens,
 				outputTokens: result.outputTokens,
 			},
+			masked,
 		};
 		data.drafts[pending.draftId] = pending;
 		return this.nextStep(pending, data);
@@ -633,7 +665,14 @@ export class Agent {
 				};
 			case "cancel":
 				await this.finish(data, msg.chatKey, draftId, "cancelled");
-				return { text: fmt.CANCELLED };
+				return {
+					text: fmt.CANCELLED,
+					choices: this.feedback.offer(
+						data,
+						pending.masked,
+						`확인 카드 취소 (${sourceName(pending)})`,
+					),
+				};
 			default:
 				return { text: fmt.EXPIRED };
 		}
@@ -703,7 +742,18 @@ export class Agent {
 			return { text: `${done}\n${fmt.totalUnavailable(sheetFailure(error).message)}` };
 		}
 		const { records, note } = after;
-		const choices = this.undoChoice(data, kind, records, rowNumber);
+		const touched = pending.trace?.touched ?? [];
+		const choices = [
+			...this.undoChoice(data, kind, records, rowNumber),
+			// 고친 값이 있으면 [잘못 읽었어요] (G5-1)
+			...(touched.length
+				? this.feedback.offer(
+						data,
+						pending.masked,
+						`고친 값: ${touched.join("·")} (${sourceName(pending)})`,
+					)
+				: []),
+		];
 		const summary = income
 			? fmt.monthIncomeText(
 					monthTotalOf(records, draft.date!.slice(0, 7)),
