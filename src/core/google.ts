@@ -125,6 +125,9 @@ export class GoogleSheetsApi implements SheetsApi {
 		private readonly now: () => number = () => Date.now(),
 		private readonly sleep: (ms: number) => Promise<void> = (ms) =>
 			new Promise((resolve) => setTimeout(resolve, ms)),
+		/** 운영자에게 알릴 실패 (G6-2): 한도를 다 기다려도 막힘, 구글 서버 오류, 로그인 실패.
+		 *  공유 안 됨(403·404)은 사용자가 고칠 일이라 알리지 않음 */
+		private readonly onFailure?: (kind: string) => Promise<void>,
 	) {}
 
 	private async accessToken(): Promise<string> {
@@ -138,10 +141,12 @@ export class GoogleSheetsApi implements SheetsApi {
 				assertion,
 			}).toString(),
 		});
-		if (!res.ok)
+		if (!res.ok) {
+			await this.onFailure?.(`구글 로그인 실패 (${res.status})`);
 			throw new SheetError(
 				`구글 로그인에 실패했어요 (${res.status}). 서비스 계정 키를 확인해 주세요`,
 			);
+		}
 		const body = (await res.json()) as { access_token: string; expires_in: number };
 		this.token = { value: body.access_token, expiresAt: this.now() + body.expires_in * 1000 };
 		return this.token.value;
@@ -165,14 +170,19 @@ export class GoogleSheetsApi implements SheetsApi {
 				after > 0 ? after * 1000 : RATE_LIMIT_WAITS_MS[attempt] + Math.floor(Math.random() * 1000);
 			await this.sleep(wait);
 		}
-		if (res.status === 429)
+		if (res.status === 429) {
+			await this.onFailure?.("구글 시트 한도 초과 (다시 시도해도 막힘)");
 			throw new SheetError(
 				"지금 구글 시트 요청이 많아서 잠시 막혔어요. 1분쯤 뒤에 다시 시도해 주세요",
 			);
+		}
 		if (res.status === 403 || res.status === 404)
 			throw new SheetAccessDenied(shareHint(this.account.client_email));
-		if (!res.ok)
+		if (!res.ok) {
+			// 400대는 요청 문제(버그일 수 있음), 500대는 구글 쪽 문제
+			await this.onFailure?.(`구글 시트 오류 (${res.status})`);
 			throw new SheetError(`구글 시트 오류가 났어요 (${res.status}). 잠시 후 다시 시도해 주세요`);
+		}
 		return (await res.json()) as T;
 	}
 

@@ -21,6 +21,7 @@ export async function readAndSync(
 	changedDate: string,
 	members: string[],
 	log?: (message: string) => void,
+	alert?: (kind: string, detail?: string) => Promise<void>,
 ): Promise<{ records: LedgerRecord[]; note: string }> {
 	const output = new OutputSheet(api, ledger.spreadsheetId, ledger, members);
 	const { records, sync } = await output.readAfterChange(kind);
@@ -29,7 +30,10 @@ export async function readAndSync(
 		await sync([changedDate.slice(0, 7)]);
 		return { records, note: "" };
 	} catch (error) {
-		if (!(error instanceof SheetError)) log?.(`출력 반영 실패: ${String(error).slice(0, 200)}`);
+		if (!(error instanceof SheetError)) {
+			log?.(`출력 반영 실패: ${String(error).slice(0, 200)}`);
+			await alert?.("출력 반영 실패", String(error));
+		}
 		const why = error instanceof SheetError ? error.message : "알 수 없는 오류";
 		return { records, note: `\n${fmt.outputSyncFailed(output.tab, why, kind)}` };
 	}

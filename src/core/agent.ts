@@ -40,6 +40,7 @@ import {
 import { Feedback, type InboxStore, looksLikeMessage, maskFormat } from "./feedback.ts";
 import type { HouseholdStore } from "./households.ts";
 import { Membership } from "./members.ts";
+import { type FunnelStore, funnelReport } from "./metrics.ts";
 import { type AiKind, DEFAULT_LIMITS, type Limits, type QuotaStore, takeQuota } from "./quota.ts";
 import { linkSheet, sheetInfo, startLinking, welcome } from "./onboarding.ts";
 import { readAndSync, syncCommand } from "./outputSync.ts";
@@ -81,6 +82,10 @@ export interface AgentDeps {
 	notify?: (userKey: string, text: string) => Promise<void>;
 	/** 지운 가구의 다른 채팅방 상태 비우기 (G6-1, 플랫폼이 정함). 확인 대기 카드의 결제 내용까지 지움 */
 	forgetChats?: (chatKeys: string[]) => Promise<void>;
+	/** 운영자 오류 알림 (G6-2, `Alerts.raise`). 같은 종류는 1시간에 한 번 */
+	alert?: (kind: string, detail?: string) => Promise<void>;
+	/** 공개 지표 (G6-2): 시작 → 연결 → 첫 기록 → 7일 뒤에도 기록 */
+	funnel?: FunnelStore;
 	now?: () => Date;
 	newId?: () => string;
 	/** 예상하지 못한 오류 기록 (결제 내용은 넣지 않음) */
@@ -217,10 +222,17 @@ export class Agent {
 		if (kind === "use") return [await this.members.use(msg, data, target)];
 		const payer = h?.members[msg.userKey] ?? this.members.newcomerName(msg);
 
+		if (msg.command === "start" && !data.funnelId) {
+			data.funnelId = crypto.randomUUID();
+			await this.metric((f) => f.mark(data.funnelId!, "start", this.clock().date));
+		}
 		if (msg.command === "report")
 			return [
 				this.deps.admins.includes(msg.userKey) ? await this.report() : { text: fmt.ADMIN_ONLY },
 			];
+		// 운영자 공지 (G6-2)
+		if (msg.command === "announce") return [await this.announceAsk(msg, data)];
+		if (kind === "ann") return [await this.announceSend(msg, data, target)];
 		// 도움말 (G5-2): 가계부 연결 전에도 됨
 		if (msg.command === "help")
 			return [{ text: fmt.HELP, choices: [{ label: fmt.HELP_MORE_LABEL, action: "help:more" }] }];
@@ -304,6 +316,7 @@ export class Agent {
 			await this.deps.forgetChats(others).catch((error: Error) => {
 				// 남은 채팅방은 다음 처리 때 연결을 비움 (ChatData.inHousehold)
 				this.deps.log?.(`다른 채팅방 상태 비우기 실패: ${error.name}`);
+				return this.deps.alert?.("다른 채팅방 상태 비우기 실패", error.name);
 			});
 		return { text: fmt.householdDeletedText(this.deps.serviceEmail) };
 	}
@@ -322,7 +335,12 @@ export class Agent {
 			this.deps.sheetsApi,
 			(sheetId) => this.members.sheetTaken(sheetId, h, msg.userKey),
 		);
-		if (!data.awaitingSheetUrl) await this.members.saveLink(msg, h, data); // 연결 성공
+		if (!data.awaitingSheetUrl) {
+			// 연결 성공
+			await this.members.saveLink(msg, h, data);
+			const id = data.householdId;
+			if (id) await this.metric((f) => f.mark(id, "linked", this.clock().date));
+		}
 		return reply;
 	}
 
@@ -400,11 +418,66 @@ export class Agent {
 			date,
 			this.payersOf(data),
 			this.deps.log,
+			this.deps.alert,
 		);
 	}
 
 	private async report(): Promise<Reply> {
-		return { text: buildReport(await this.deps.usage.read(), this.clock().date) };
+		const today = this.clock().date;
+		let text = buildReport(await this.deps.usage.read(), today);
+		if (this.deps.funnel) text += funnelReport(await this.deps.funnel.summary(today));
+		return { text };
+	}
+
+	/** 지표 남기기 (G6-2). 실패해도 사용자 처리는 그대로 */
+	private async metric(write: (funnel: FunnelStore) => Promise<void>): Promise<void> {
+		if (!this.deps.funnel) return;
+		await write(this.deps.funnel).catch((error: Error) => {
+			this.deps.log?.(`지표 기록 실패: ${error.name}`);
+		});
+	}
+
+	// ── 운영자 공지 (G6-2) ──────────────────────────────────────
+	/** /announce 내용 → 미리보기와 [📢 N곳에 보내기] */
+	private async announceAsk(msg: IncomingMessage, data: ChatData): Promise<Reply> {
+		if (!this.deps.admins.includes(msg.userKey)) return { text: fmt.ADMIN_ONLY };
+		const text = msg.args?.trim();
+		if (!text) return { text: fmt.ANNOUNCE_USAGE };
+		if (data.outbox) return { text: fmt.ANNOUNCE_BUSY };
+		const count = (await this.deps.households.allReportChats()).length;
+		const id = this.newId();
+		data.announceDraft = { id, text };
+		return {
+			text: fmt.announcePreview(text, count),
+			choices: [
+				{ label: fmt.announceSendLabel(count), action: `ann:${id}` },
+				{ label: "그만두기", action: "ann:no" },
+			],
+		};
+	}
+
+	/** [📢 보내기]: 받을 곳을 다시 모아 보낼 함에 넣음. 실제로 보내는 건 채팅방 알람 (몇 곳씩 나눠서) */
+	private async announceSend(msg: IncomingMessage, data: ChatData, target: string): Promise<Reply> {
+		if (!this.deps.admins.includes(msg.userKey)) return { text: fmt.ADMIN_ONLY };
+		const draft = data.announceDraft;
+		if (target === "no") {
+			delete data.announceDraft;
+			return { text: fmt.ANNOUNCE_KEPT };
+		}
+		if (!draft || draft.id !== target) return { text: fmt.EXPIRED };
+		if (data.outbox) return { text: fmt.ANNOUNCE_BUSY };
+		delete data.announceDraft;
+		const chats = await this.deps.households.allReportChats();
+		if (chats.length)
+			data.outbox = {
+				text: fmt.announcement(draft.text),
+				chats,
+				next: 0,
+				failed: 0,
+				from: msg.chatKey,
+			};
+		this.deps.log?.(`공지 보내기 시작: ${chats.length}곳`);
+		return { text: fmt.announceStarted(chats.length) };
 	}
 
 	// ── 추출 ────────────────────────────────────────────────────
@@ -440,6 +513,7 @@ export class Agent {
 				: await this.deps.extractor.extract({ ...input, text: msg.text });
 		} catch (error) {
 			if (!(error instanceof LLMError)) throw error;
+			await this.deps.alert?.("AI 읽기 실패", (error as Error).message);
 			await this.early(msg.chatKey, "llm_failed", source, 0, "");
 			return { text: fmt.LLM_FAILED }; // EX-08
 		}
@@ -640,6 +714,7 @@ export class Agent {
 			category = result.draft.category;
 		} catch (error) {
 			if (!(error instanceof LLMError)) throw error;
+			await this.deps.alert?.("AI 읽기 실패", (error as Error).message);
 			data.awaitingField = [draftId, field];
 			return { text: fmt.LLM_FAILED };
 		}
@@ -776,6 +851,8 @@ export class Agent {
 			};
 		}
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
+		const householdId = data.householdId;
+		if (householdId) await this.metric((f) => f.recorded(householdId, clock.date));
 		let done = income ? "수입 기록했어요 ✅" : "기록했어요 ✅";
 		if (draft.date !== clock.date)
 			done += ` (${fmt.shortDay(draft.date, clock.date)} ${income ? "수입으로" : "지출로"} 기록)`;
