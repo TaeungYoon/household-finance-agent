@@ -50,6 +50,8 @@ export interface ChatData {
 	joinRequests?: Record<string, { name: string; rejected?: boolean }>;
 	/** 베타 명단에 없는 사람에게 안내를 한 번 보냄 (G2-2) */
 	closedNoticeSent?: boolean;
+	/** 가구 저장소에 단톡방이라고 기록함 (주간 보고서 보낼 곳, G3-2b) */
+	groupMarked?: boolean;
 }
 
 /** 지금 저장 형식 버전. 1: 버전이 생긴 형식 (그 전 형식은 버전 없음 = 0) */

@@ -4,6 +4,7 @@
  * - household_members: 가구의 멤버와 이름
  * - household_chats: 채팅방 → 가구
  * - household_invites: 초대 코드 (한 번만, 기한 있음, G2-2)
+ * - group_chats: 단톡방인 채팅방 (주간 보고서는 가구당 한 곳, 단톡방 먼저, G3-2b)
  * 표는 처음 쓸 때 만듭니다. 결제 내용은 저장하지 않습니다.
  */
 import type { ChatLink } from "../core/chatData.ts";
@@ -38,6 +39,10 @@ const SCHEMA = [
 		expires_at TEXT NOT NULL,
 		used_by TEXT,
 		used_at TEXT
+	)`,
+	`CREATE TABLE IF NOT EXISTS group_chats (
+		chat_key TEXT PRIMARY KEY,
+		marked_at TEXT NOT NULL
 	)`,
 ];
 
@@ -216,5 +221,25 @@ export class D1HouseholdStore implements HouseholdStore {
 			)
 			.bind(householdId, userKey, name, this.stamp())
 			.run();
+	}
+
+	async markGroup(chatKey: string) {
+		await this.init();
+		await this.db
+			.prepare("INSERT OR IGNORE INTO group_chats (chat_key, marked_at) VALUES (?, ?)")
+			.bind(chatKey, this.stamp())
+			.run();
+	}
+
+	async reportChat(householdId: string) {
+		await this.init();
+		const row = await this.db
+			.prepare(
+				"SELECT c.chat_key FROM household_chats c LEFT JOIN group_chats g ON g.chat_key = c.chat_key " +
+					"WHERE c.household_id = ? ORDER BY (g.chat_key IS NOT NULL) DESC, c.attached_at, c.chat_key LIMIT 1",
+			)
+			.bind(householdId)
+			.first<{ chat_key: string }>();
+		return row?.chat_key ?? null;
 	}
 }

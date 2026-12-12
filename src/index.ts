@@ -9,7 +9,6 @@ import type { QueuedMessage } from "./chat/processor.ts";
 import { ConfigError, parseAdmins, parseAllowedUsers, parseLimit } from "./config.ts";
 import { handleDev } from "./dev.ts";
 import type { Env } from "./env.ts";
-import { D1ChatRegistry, sendWeeklyReports } from "./chat/registry.ts";
 import { D1QuotaStore } from "./chat/quota.ts";
 import { nowIn } from "./core/dates.ts";
 import { botIdOf, handleWebhook, TelegramApi } from "./telegram.ts";
@@ -52,14 +51,7 @@ export default {
 		});
 	},
 	async scheduled(_controller, env) {
-		const sent = await sendWeeklyReports(
-			new D1ChatRegistry(env.USAGE_DB),
-			async (chatKey) => {
-				await env.CHAT_ROOM.get(env.CHAT_ROOM.idFromName(chatKey)).weeklyReport(chatKey);
-			},
-			(message) => console.error(message),
-		);
-		console.log(`주간 보고서: 채팅방 ${sent}곳 처리`);
+		// 주간 보고서는 채팅방마다 스스로 알람으로 보냄 (G3-2b, ChatRoom.alarm)
 		// 하루 한도 숫자는 8일 넘은 것부터 지움 (G3)
 		const weekAgo = nowIn(env.TIMEZONE, new Date(Date.now() - 8 * 86_400_000)).date;
 		await new D1QuotaStore(env.USAGE_DB)
