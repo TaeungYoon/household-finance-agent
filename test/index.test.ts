@@ -5,7 +5,7 @@ import worker from "../src/index.ts";
 it("Worker가 응답함", async () => {
 	const response = await SELF.fetch("https://example.com/");
 	expect(response.status).toBe(200);
-	expect(await response.text()).toBe("같이장부가 동작하고 있어요.");
+	expect(await response.text()).toBe("공동가계부가 동작하고 있어요.");
 });
 
 it("개발 전용 경로는 DEV_ROUTES 값이 없는 배포본에서 막힘", async () => {

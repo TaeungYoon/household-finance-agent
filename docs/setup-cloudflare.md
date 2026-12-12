@@ -164,7 +164,10 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
   시험용 주소(`…/privacy`)를 열어 확인한 뒤 `--worker gachi`로 운영에도 넣습니다.
 - BotFather 소개 글에 처리방침 주소를 넣는 것은 G6-3에서 합니다.
 
-**사용 안내 (`/guide`, FR-33)**: 새 가구용 사용법 페이지입니다. 내용은 `src/pages.ts`의 `guide()`이고, 버튼 이름·하루 한도는 봇과 같은 상수를 씁니다. 봇 기능을 바꾸면 이 페이지도 함께 고칩니다.
+**사용 안내 (`/guide`, FR-33)**: 새 가구용 사용법 페이지입니다. 내용은 `src/pages/ko.ts`·`en.ts`의 `guide()`, 대화 예시는 `src/pages/chat.ts`이고, 버튼 이름·하루 한도·예시 말풍선은 봇과 같은 상수·문구 함수를 씁니다. 봇 기능을 바꾸면 이 페이지(한국어·영어)도 함께 고칩니다.
+- 영어판은 같은 주소 앞에 `/en`(예: `/en/guide`, `/en/privacy`). 페이지 메뉴 오른쪽 "English"/"한국어"로 바꿉니다.
+- 빠른 시작 `/quickstart`(`/en/quickstart`)는 처음 쓰는 분께 먼저 보낼 짧은 페이지입니다(`quickstart()`). 지인 베타 초대 때 이 주소를 보내면 됩니다.
+- 빠른 시작·사용 안내의 [📲 텔레그램에서 열기] 버튼은 봇 토큰으로 텔레그램에 봇 아이디를 물어 만듭니다(`botUsernameOf`, 초대 링크와 같은 값). 공개 저장소에 봇 아이디를 넣지 않아도 되고, 시험용·운영 봇이 각자 자기 주소를 보여 줍니다. 텔레그램에 묻지 못하면 검색 안내만 나옵니다.
 - 봇은 자기 주소를 모르므로 비밀값 `PUBLIC_URL`에 Worker 주소(`https://…workers.dev`, 끝의 `/` 없이)를 넣으면 `/help`와 첫 인사에 [📖 사용 안내] 버튼이 붙습니다. 공개 저장소라 주소를 코드에 넣지 않습니다. 버튼이 필요 없으면 공백 한 칸(배포가 막히지 않게). 넣기 (확인 후, 시험용 먼저):
   ```powershell
   npx cf workers secrets update PUBLIC_URL --worker gachi-staging --type secret_text --text "https://gachi-staging.<하위 도메인>.workers.dev"
@@ -250,6 +253,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
   feedback - 운영자에게 의견 보내기
   ```
   메뉴에서 뺀 `/sheet`·`/name`·`/sync`·`/leave`(G6-1)와 운영자 명령 `/report`·`/inbox`는 그대로 동작합니다(입력하면 됨). `/help` → [⚙️ 더 보기]에 나오고, 운영자 명령은 운영자에게만 보입니다.
+- **봇 이름**: 사용자에게 보이는 이름은 "공동가계부"입니다(코드의 `fmt.SERVICE_NAME`). 텔레그램에 보이는 봇 표시 이름은 BotFather `/setname`으로 바꿉니다(봇 아이디 `@…bot`은 바뀌지 않음). 시트의 표시 글자 `같이장부`는 기존 가계부가 쓰므로 바꾸지 않습니다.
 - **BotFather 소개 글 (G6-3)**: 운영 배포 뒤 바꿉니다. `<하위 도메인>`은 맨 위 배포 주소의 것(시험용 봇에는 `gachi-staging` 주소).
   - `/setabouttext` (봇 프로필에 보이는 짧은 글, 120자까지):
     ```
@@ -257,7 +261,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
     ```
   - `/setdescription` (대화를 시작하기 전 빈 화면에 보이는 글, 512자까지):
     ```
-    같이장부는 부부·가족이 같이 쓰는 가계부 봇이에요.
+    공동가계부는 부부·가족이 같이 쓰는 가계부 봇이에요.
     • 카드 결제 문자를 붙여 넣거나 영수증 사진을 보내면 읽어서 확인 카드를 보여 줘요
     • [✅ 기록]을 누르면 내 구글 시트 가계부에 적어요
     • 단톡방에 넣으면 같이 기록하고, 일요일 아침에 주간 요약이 와요

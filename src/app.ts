@@ -12,7 +12,7 @@ import { D1InboxStore } from "./chat/inbox.ts";
 import { D1AlertStore } from "./chat/alerts.ts";
 import { D1FunnelStore } from "./chat/metrics.ts";
 import { Alerts } from "./core/alerts.ts";
-import { TelegramApi, TelegramChannel } from "./telegram.ts";
+import { botUsernameOf, TelegramApi, TelegramChannel } from "./telegram.ts";
 
 /** 운영자에게 1:1 알림 (G5-1). 텔레그램 1:1 대화의 채팅방 ID = 사용자 ID */
 function telegramNotify(token: string | undefined) {
@@ -23,20 +23,10 @@ function telegramNotify(token: string | undefined) {
 	};
 }
 
-/** 봇 아이디 (초대 링크용). 텔레그램에 한 번 물어보고 기억함 */
-let botUsername: Promise<string | undefined> | null = null;
-
 function telegramInviteLink(token: string | undefined) {
 	if (!token) return undefined;
 	return async (code: string) => {
-		botUsername ??= new TelegramApi(token)
-			.getMe()
-			.then((me) => me.username)
-			.catch(() => {
-				botUsername = null; // 다음에 다시 시도
-				return undefined;
-			});
-		const name = await botUsername;
+		const name = await botUsernameOf(token);
 		return name ? `https://t.me/${name}?start=join_${code}` : `/start join_${code}`;
 	};
 }

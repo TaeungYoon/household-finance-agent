@@ -73,7 +73,7 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 	it("/help: 연결 전에도, 고급 명령은 [⚙️ 더 보기], 운영자 명령은 운영자에게만 (G5-2)", async () => {
 		const h = await Harness.create();
 		const help = await h.say({ command: "help" });
-		expect(help.text).toContain("📒 같이장부 쓰는 법");
+		expect(help.text).toContain("📒 공동가계부 쓰는 법");
 		expect(help.text).toContain("한국 카드사·은행 문자");
 		expect(help.text).not.toContain("/sync");
 		const more = await h.press(help, "⚙️");

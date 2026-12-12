@@ -7,7 +7,7 @@ import { quote } from "./sheetRange.ts";
 import { ensureTemplate, parseSheetId } from "./sheets.ts";
 import type { Choice, LinkButton, Reply } from "./types.ts";
 
-const ONBOARD_CHOICES: Choice[] = [
+export const ONBOARD_CHOICES: Choice[] = [
 	{ label: "✨ 새로 만들기", action: "onboard:new" },
 	{ label: "📄 쓰던 가계부 사용", action: "onboard:have" },
 ];

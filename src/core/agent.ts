@@ -872,7 +872,7 @@ export class Agent {
 		await this.finish(data, msg.chatKey, pending.draftId, "recorded");
 		const householdId = data.householdId;
 		if (householdId) await this.metric((f) => f.recorded(householdId, clock.date));
-		let done = income ? "수입 기록했어요 ✅" : "기록했어요 ✅";
+		let done = income ? fmt.RECORDED_INCOME : fmt.RECORDED;
 		if (draft.date !== clock.date)
 			done += ` (${fmt.shortDay(draft.date, clock.date)} ${income ? "수입으로" : "지출로"} 기록)`;
 		let after;

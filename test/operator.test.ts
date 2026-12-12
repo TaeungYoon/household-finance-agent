@@ -29,7 +29,7 @@ describe("오류 알림 (G6-2)", () => {
 		const { sent, alerts, advance } = setup();
 		await alerts.raise("AI 읽기 실패", "timeout");
 		expect(sent.map(([u]) => u)).toEqual(["telegram:1", "telegram:2"]);
-		expect(sent[0][1]).toContain("🚨 같이장부 오류: AI 읽기 실패");
+		expect(sent[0][1]).toContain("🚨 공동가계부 오류: AI 읽기 실패");
 		expect(sent[0][1]).toContain("timeout");
 
 		await alerts.raise("AI 읽기 실패");
@@ -148,7 +148,7 @@ describe("/announce 공지 (G6-2)", () => {
 		const others = await moreHouseholds(h, 2);
 		const preview = await h.say({ command: "announce", args: "오늘 밤 10시 점검\n10분쯤" });
 		expect(preview.text).toContain("3곳");
-		expect(preview.text).toContain("📢 같이장부 알림\n\n오늘 밤 10시 점검\n10분쯤");
+		expect(preview.text).toContain("📢 공동가계부 알림\n\n오늘 밤 10시 점검\n10분쯤");
 		const started = await h.press(preview, "📢 3곳에 보내기");
 		expect(started.text).toContain("3곳에 보내기 시작했어요");
 		expect(h.data.outbox?.chats.sort()).toEqual([CHAT, ...others].sort());
@@ -187,7 +187,7 @@ describe("/announce 공지 (G6-2)", () => {
 		expect(sent).toHaveLength(2);
 		expect(await processor.outboxTick()).toBe(true);
 		expect(await processor.outboxTick()).toBe(false); // 5곳 = 2 + 2 + 1, 그 뒤 결과
-		expect(sent.filter(([, text]) => text.startsWith("📢 같이장부 알림"))).toHaveLength(4);
+		expect(sent.filter(([, text]) => text.startsWith("📢 공동가계부 알림"))).toHaveLength(4);
 		expect(sent.at(-1)).toEqual([CHAT, expect.stringContaining("4곳에 보냈어요")]);
 		expect(sent.at(-1)![1]).toContain("보내지 못한 곳 1곳");
 		expect((await processor.loadChat()).outbox).toBeUndefined();
