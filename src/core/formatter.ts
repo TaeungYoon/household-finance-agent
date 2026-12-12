@@ -211,7 +211,41 @@ export const REMOVE_KEPT = "지우지 않았어요.";
 export const UNDO_LABEL = "↩️ 방금 기록 취소";
 
 // ── 온보딩 (FR-01~03) ──────────────────────────────────────────────
-export const WELCOME = "안녕하세요, 같이장부예요 👋\n지금 쓰고 있는 구글 시트 가계부가 있나요?";
+/** 한국 전용 안내 (G5-2) */
+export const KOREA_ONLY = "🇰🇷 한국 카드사·은행 문자와 원화 영수증을 읽어요.";
+
+export const WELCOME =
+	"안녕하세요, 같이장부예요 👋\n" +
+	"결제 문자·영수증을 보내면 확인한 뒤 구글 시트 가계부에 적어 드려요.\n" +
+	`${KOREA_ONLY}\n\n` +
+	"가계부를 새로 만들까요, 쓰던 구글 시트 가계부를 쓸까요?";
+
+// ── 도움말 (G5-2) ──────────────────────────────────────────────
+/** /help: 자주 쓰는 것만. 고급 명령은 [⚙️ 더 보기] */
+export const HELP =
+	"📒 같이장부 쓰는 법\n" +
+	"• 카드 결제 문자를 붙여 넣거나 영수증 사진을 보내면 → 확인 카드 → [✅ 기록]\n" +
+	'• 입금 문자나 "월급 380만원 들어왔어" → 수입으로 기록\n' +
+	"• 잘못 기록했으면 바로 [↩️ 방금 기록 취소], 지난 기록은 /delete\n" +
+	"• /weekly 지난주 요약 (일요일 아침에 자동으로도 와요)\n" +
+	"• /invite 같이 쓸 사람 초대\n" +
+	"• /feedback 운영자에게 의견 보내기\n\n" +
+	KOREA_ONLY;
+
+export const HELP_MORE_LABEL = "⚙️ 더 보기";
+
+/** [⚙️ 더 보기]: 메뉴에 없는 명령 (admin이면 운영자 명령도) */
+export function helpMore(admin: boolean): string {
+	const lines = [
+		"⚙️ 더 보기",
+		"• /sheet 연결된 시트 보기, 다른 시트로 바꾸기",
+		"• /name 새이름 — 내 이름(결제자) 바꾸기",
+		"• /sync 시트의 '출력설정' 탭대로 가계부 탭 다시 쓰기 (달마다 정리되는 가계부를 쓸 때)",
+		"• /start 처음 안내 다시 보기",
+	];
+	if (admin) lines.push("", "운영자: /report 사용 보고서, /inbox 받은 의견·문자 형식");
+	return lines.join("\n");
+}
 
 export function templatePreview(): string {
 	return (
@@ -308,7 +342,7 @@ export function sheetInfoText(sheetId: string, ledgerTab: string): string {
 
 /** 시트 연결 완료. memberSlots: 출력설정의 {멤버N} → 출력 값 (템플릿 사본, G4) */
 export function linkedText(ledgerTab: string, memberSlots: [number, string][] = []): string {
-	let text = "✅ 가계부 준비 완료! 이제 결제 문자나 영수증 사진을 보내주세요.";
+	let text = "✅ 가계부 준비 완료! 이제 결제 문자나 영수증 사진을 보내주세요. (쓰는 법: /help)";
 	if (ledgerTab !== "지출내역")
 		text += `\n(기존 '지출내역' 탭은 그대로 두고 '${ledgerTab}' 탭에 기록할게요)`;
 	if (memberSlots.length) {
