@@ -14,7 +14,7 @@
  *
  * 창구(텔레그램)와 저장소(Durable Object storage)는 인터페이스로 받아서 테스트에서 가짜로 바꿔 끼웁니다.
  */
-import { type Agent, type ChatData, migrateChat } from "../core/agent.ts";
+import { type Agent, type ChatData, emptyChat, migrateChat } from "../core/agent.ts";
 import type { LLMImage } from "../core/llm/base.ts";
 import * as fmt from "../core/formatter.ts";
 import type { IncomingMessage, Reply } from "../core/types.ts";
@@ -186,6 +186,15 @@ export class ChatProcessor {
 		await this.channel.send(chatKey, report.reply);
 		await this.storage.put(WEEKLY_SENT, report.week);
 		return true;
+	}
+
+	/**
+	 * 채팅방 상태 비우기 (G6-1, 다른 채팅방에서 가구를 지웠을 때). 시트 연결·확인 대기 카드·삭제 버튼을
+	 * 처음처럼 비우고 주간 보고서 알람도 멈춤. 줄에 있는 입력은 그대로 처리함
+	 */
+	async forget(): Promise<void> {
+		await this.storage.put(CHAT, emptyChat());
+		await this.storage.put(CHAT_KEY, "");
 	}
 
 	/** 답장 보내기. 첫 답장은 "읽는 중" 메시지가 있으면 그 메시지를 바꿈 */

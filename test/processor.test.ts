@@ -235,3 +235,19 @@ describe("주간 보고서 알람 (F2, G3-2b)", () => {
 		expect(await processor.sendWeekly(CHAT)).toBe(true);
 	});
 });
+
+describe("채팅방 상태 비우기 (G6-1)", () => {
+	it("forget(): 시트 연결·확인 대기 카드를 비우고 주간 보고서 알람을 멈춤", async () => {
+		const { h, kv, processor, run } = await setup();
+		await run({ text: "[Web발신]\n삼성1234승인 홍길동\n10,000원 일시불\n11/30 18:00 맥도날드" });
+		expect(Object.keys((await processor.loadChat()).drafts)).not.toHaveLength(0);
+		expect(await processor.weeklyTick(h.at.getTime())).not.toBeNull();
+
+		await processor.forget();
+		const chat = await processor.loadChat();
+		expect(chat.link).toBeNull();
+		expect(chat.drafts).toEqual({});
+		expect(await kv.get("chatKey")).toBe("");
+		expect(await processor.weeklyTick(h.at.getTime())).toBeNull();
+	});
+});

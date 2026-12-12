@@ -174,3 +174,51 @@ describe("D1 가구 저장소", () => {
 		expect(await store.reportChat(h.id)).toBe("telegram:5");
 	});
 });
+
+describe("D1 가구 저장소: 그만 쓰기 (G6-1)", () => {
+	const db = () => (env as unknown as { USAGE_DB: D1Database }).USAGE_DB;
+
+	it("가구 지우기: 채팅방 키를 돌려주고 연결·멤버·초대·단톡방 표시를 모두 지움", async () => {
+		const store = new D1HouseholdStore(db());
+		const h = await store.create({
+			owner: "telegram:7",
+			members: { "telegram:7": "철수", "telegram:8": "영희" },
+			link: { ...LINK, sheetId: "d1-sheet-leave" },
+		});
+		await store.attachChat(h.id, "telegram:-77");
+		await store.attachChat(h.id, "telegram:7");
+		await store.markGroup("telegram:-77");
+		await store.createInvite(h.id, "telegram:7", "leavecode123", "2099-01-01T00:00:00Z");
+		const other = await store.create({ owner: "x", members: {}, link: null });
+		await store.attachChat(other.id, "telegram:-78");
+
+		expect((await store.deleteHousehold(h.id)).sort()).toEqual(["telegram:-77", "telegram:7"]);
+		expect(await store.get(h.id)).toBeNull();
+		expect(await store.byChat("telegram:-77")).toBeNull();
+		expect(await store.bySheet("d1-sheet-leave")).toBeNull();
+		expect(await store.useInvite("leavecode123", "telegram:9", "2025-12-01T00:00:00Z")).toBeNull();
+		expect((await store.byChat("telegram:-78"))?.id).toBe(other.id); // 다른 가구는 그대로
+		// 같은 시트로 새 가구를 다시 만들 수 있음
+		await expect(
+			store.create({ owner: "y", members: {}, link: { ...LINK, sheetId: "d1-sheet-leave" } }),
+		).resolves.toBeTruthy();
+	});
+
+	it("멤버 나가기·채팅방 떼기", async () => {
+		const store = new D1HouseholdStore(db());
+		const h = await store.create({
+			owner: "telegram:10",
+			members: { "telegram:10": "철수", "telegram:11": "영희" },
+			link: null,
+		});
+		await store.attachChat(h.id, "telegram:11");
+		await store.attachChat(h.id, "telegram:-110");
+		await store.markGroup("telegram:-110");
+		await store.removeMember(h.id, "telegram:11");
+		await store.detachChat("telegram:11");
+		await store.detachChat("telegram:-110");
+		expect((await store.get(h.id))?.members).toEqual({ "telegram:10": "철수" });
+		expect(await store.byChat("telegram:11")).toBeNull();
+		expect(await store.reportChat(h.id)).toBeNull();
+	});
+});

@@ -79,6 +79,8 @@ export interface AgentDeps {
 	inbox?: InboxStore;
 	/** 운영자 1:1 알림 (G5-1, 창구가 정함) */
 	notify?: (userKey: string, text: string) => Promise<void>;
+	/** 지운 가구의 다른 채팅방 상태 비우기 (G6-1, 플랫폼이 정함). 확인 대기 카드의 결제 내용까지 지움 */
+	forgetChats?: (chatKeys: string[]) => Promise<void>;
 	now?: () => Date;
 	newId?: () => string;
 	/** 예상하지 못한 오류 기록 (결제 내용은 넣지 않음) */
@@ -191,7 +193,7 @@ export class Agent {
 
 	// ── 입구 ────────────────────────────────────────────────────
 	async handle(msg: IncomingMessage, data: ChatData): Promise<Reply[]> {
-		const h = await this.members.resolve(msg.chatKey, data, msg.userKey);
+		let h = await this.members.resolve(msg.chatKey, data, msg.userKey);
 		pruneDrafts(data, this.now().getTime());
 		if (h && msg.group && !data.groupMarked) {
 			// 주간 보고서는 단톡방 먼저 (G3-2b). 채팅방마다 한 번만 기록
@@ -203,6 +205,11 @@ export class Agent {
 		// 초대 링크 (/start join_코드)
 		if (msg.command === "start" && msg.args?.startsWith("join_"))
 			return [await this.members.join(msg, h, data, msg.args.slice("join_".length))];
+		// 나간 멤버의 1:1 대화(G6-1): 가구에서 떼고 처음처럼
+		if (h && !msg.group && msg.userKey !== h.owner && !(msg.userKey in h.members)) {
+			await this.members.detachStranger(msg, data);
+			h = null;
+		}
 		// 가구가 있는 채팅방(단톡방)에서 멤버가 아닌 사람: owner에게 승인을 물음 (처리하지 않음)
 		if (h && !(msg.userKey in h.members)) return this.members.stranger(msg, h, data);
 		if (h && (kind === "joinok" || kind === "joinno"))
@@ -228,6 +235,10 @@ export class Agent {
 		}
 		if (data.awaitingFeedback && msg.text && !msg.action)
 			return [await this.feedback.opinion(msg.text, payer, data)];
+		// 그만 쓰기 (G6-1): 시트 연결이 끊긴 가구도 지울 수 있게 연결 확인 전에
+		if (msg.command === "leave")
+			return [h ? this.members.leaveQuestion(msg, h) : { text: fmt.NOTHING_TO_LEAVE }];
+		if (kind === "leave" || kind === "quit") return [await this.leave(msg, h, data, kind, target)];
 		if (!h || !data.link) {
 			// 가구가 없는 채팅방: 연결 안내·시트 주소 받기만
 			if (kind === "onboard") {
@@ -265,6 +276,36 @@ export class Agent {
 		data.awaitingField = null; // 답을 기다리는 중에 새 결제 문자·사진이 오면 새 지출로 처리
 		data.awaitingCorrection = null;
 		return [await this.extract(msg, h.id, payer, data)];
+	}
+
+	/**
+	 * [🗑 가계부 지우기]/[👋 나가기] (G6-1). 만든 사람이면 가구를 지운 뒤 사용 기록에서 채팅방을 지우고
+	 * 다른 채팅방 상태도 비움. 구글 시트는 지우지 않고, 공유는 직접 끊도록 안내
+	 */
+	private async leave(
+		msg: IncomingMessage,
+		h: Awaited<ReturnType<Membership["resolve"]>>,
+		data: ChatData,
+		kind: "leave" | "quit",
+		target: string,
+	): Promise<Reply> {
+		if (target === "no") return { text: fmt.LEAVE_KEPT };
+		if (!h || target !== h.id) return { text: fmt.EXPIRED };
+		const owner = msg.userKey === h.owner;
+		if (kind === "leave" && !owner) return { text: fmt.OWNER_ONLY };
+		if (kind === "quit" && owner) return { text: fmt.EXPIRED };
+		const ownerLabel = h.members[h.owner] || "가계부를 만든 분";
+		const chats = await this.members.leave(msg, h, data);
+		this.deps.log?.(owner ? "가구를 지움" : "멤버가 가구에서 나감");
+		if (!owner) return { text: fmt.leftText(ownerLabel) };
+		await this.deps.usage.forget(chats);
+		const others = chats.filter((chat) => chat !== msg.chatKey);
+		if (others.length && this.deps.forgetChats)
+			await this.deps.forgetChats(others).catch((error: Error) => {
+				// 남은 채팅방은 다음 처리 때 연결을 비움 (ChatData.inHousehold)
+				this.deps.log?.(`다른 채팅방 상태 비우기 실패: ${error.name}`);
+			});
+		return { text: fmt.householdDeletedText(this.deps.serviceEmail) };
 	}
 
 	/** 시트 주소를 받아 연결하고 가구에 저장 (FR-02~04, G2) */

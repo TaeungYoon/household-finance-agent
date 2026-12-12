@@ -53,6 +53,9 @@ export default defineConfig(({ mode }) => {
 				// 시트 연결 쉽게 (G4): [새로 만들기]에서 사본을 만들 템플릿 시트 ID.
 				// 운영자 구글 계정의 시트라 저장소에 넣지 않고 비밀값으로 둠. 비우면 빈 시트 안내
 				TEMPLATE_SHEET_ID: bindings.secret(),
+				// 공개 준비 (G6-1): 소개·개인정보 처리방침·이용약관 페이지의 운영자 연락처(이메일 등).
+				// 개인 정보라 저장소에 넣지 않고 비밀값으로 둠. 비우면 "봇에서 /feedback" 안내
+				OPERATOR_CONTACT: bindings.secret(),
 			},
 		},
 	};

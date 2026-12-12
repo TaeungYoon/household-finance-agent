@@ -45,6 +45,11 @@ export class ChatRoom extends DurableObject<Env> {
 		if (alarm == null || alarm > Date.now()) await this.ctx.storage.setAlarm(Date.now());
 	}
 
+	/** 지운 가구의 채팅방 상태 비우기 (G6-1). 걸린 주간 보고서 알람은 깨어나도 보낼 곳이 없어 멈춤 */
+	async forget(): Promise<void> {
+		await (await this.getProcessor()).forget();
+	}
+
 	async alarm(): Promise<void> {
 		const processor = await this.getProcessor();
 		await processor.drain();

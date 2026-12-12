@@ -36,3 +36,12 @@ it("ALLOWED_USERS 설정이 잘못돼도 webhook은 200 (텔레그램이 같은 
 	);
 	expect(response.status).toBe(200);
 });
+
+it("공개 페이지: /privacy는 HTML, POST는 받지 않음 (G6-1)", async () => {
+	const page = await SELF.fetch("https://example.com/privacy");
+	expect(page.headers.get("content-type")).toContain("text/html");
+	expect(await page.text()).toContain("개인정보 처리방침");
+	const post = await SELF.fetch("https://example.com/privacy", { method: "POST" });
+	expect(post.headers.get("content-type")).toContain("text/plain");
+	await post.text();
+});
