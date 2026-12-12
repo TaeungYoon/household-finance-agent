@@ -61,6 +61,8 @@ export interface AgentDeps {
 	inviteLink?: (code: string) => Promise<string>;
 	timezone: string;
 	serviceEmail: string;
+	/** [새로 만들기]에서 사본을 만들 템플릿 시트 ID (G4). 없으면 빈 시트를 만들라고 안내 */
+	templateSheetId?: string;
 	extractor: Extractor;
 	sheetsApi: SheetsApi;
 	usage: UsageLog;
@@ -206,7 +208,8 @@ export class Agent {
 
 		if (msg.command === "start") return this.welcome(msg, data);
 		if (msg.command === "sheet") return [sheetInfo(data)];
-		if (msg.command === "sync") return [await syncCommand(this.deps.sheetsApi, this.sheet(data))];
+		if (msg.command === "sync")
+			return [await syncCommand(this.deps.sheetsApi, this.sheet(data), this.payersOf(data))];
 		if (msg.command === "delete") return [await this.removalList(data)];
 		if (msg.command === "weekly")
 			return [(await this.weeklyReport(msg.chatKey, data))?.reply ?? welcome(data)];
@@ -316,7 +319,14 @@ export class Agent {
 		kind: Removal["kind"],
 		date: string,
 	): Promise<{ records: LedgerRecord[]; note: string }> {
-		return readAndSync(this.deps.sheetsApi, this.sheet(data), kind, date, this.deps.log);
+		return readAndSync(
+			this.deps.sheetsApi,
+			this.sheet(data),
+			kind,
+			date,
+			this.payersOf(data),
+			this.deps.log,
+		);
 	}
 
 	private async report(): Promise<Reply> {
@@ -583,7 +593,13 @@ export class Agent {
 	// ── 버튼 ─────────────────────────────────────────────────────
 	private async onAction(msg: IncomingMessage, payer: string, data: ChatData): Promise<Reply> {
 		const [kind, draftId = "", extra = ""] = (msg.action ?? "").split(":");
-		if (kind === "onboard") return startLinking(data, draftId === "new", this.deps.serviceEmail);
+		if (kind === "onboard")
+			return startLinking(
+				data,
+				draftId === "new",
+				this.deps.serviceEmail,
+				this.deps.templateSheetId,
+			);
 		if (kind === "rm" || kind === "rmok" || kind === "rmno")
 			return this.onRemoval(kind, draftId, data);
 

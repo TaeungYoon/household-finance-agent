@@ -43,6 +43,8 @@ export function parseSheetId(urlOrId: string): string {
 export interface TemplateResult {
 	ledgerTab: string;
 	createdTabs: string[];
+	/** 연결할 때 시트에 있던 탭 이름 (G4: 출력설정이 있는지 보려고) */
+	existingTabs: string[];
 }
 
 async function addSheet(
@@ -149,7 +151,11 @@ export async function ensureTemplate(
 	categories: readonly string[] = DEFAULT_CATEGORIES,
 ): Promise<TemplateResult> {
 	const tabs = new Map((await api.listSheets(id)).map((s) => [s.title, s.sheetId]));
-	const result: TemplateResult = { ledgerTab: LEDGER_TAB, createdTabs: [] };
+	const result: TemplateResult = {
+		ledgerTab: LEDGER_TAB,
+		createdTabs: [],
+		existingTabs: [...tabs.keys()],
+	};
 
 	if (!tabs.has(CATEGORY_TAB)) {
 		const sheetId = await addSheet(api, id, CATEGORY_TAB, 100, 4);

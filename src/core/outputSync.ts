@@ -19,9 +19,10 @@ export async function readAndSync(
 	ledger: LedgerSheet,
 	kind: RecordKind,
 	changedDate: string,
+	members: string[],
 	log?: (message: string) => void,
 ): Promise<{ records: LedgerRecord[]; note: string }> {
-	const output = new OutputSheet(api, ledger.spreadsheetId, ledger);
+	const output = new OutputSheet(api, ledger.spreadsheetId, ledger, members);
 	const { records, sync } = await output.readAfterChange(kind);
 	if (!sync) return { records, note: "" };
 	try {
@@ -35,9 +36,13 @@ export async function readAndSync(
 }
 
 /** /sync: 출력 탭을 지출내역·수입내역 기준으로 다시 쓰고 결과를 알려 줍니다 */
-export async function syncCommand(api: SheetsApi, ledger: LedgerSheet): Promise<Reply> {
+export async function syncCommand(
+	api: SheetsApi,
+	ledger: LedgerSheet,
+	members: string[],
+): Promise<Reply> {
 	try {
-		const output = new OutputSheet(api, ledger.spreadsheetId, ledger);
+		const output = new OutputSheet(api, ledger.spreadsheetId, ledger, members);
 		const results = await output.sync();
 		if (!results) return { text: fmt.outputNotConfigured(OUTPUT_CONFIG_TAB) };
 		return { text: fmt.outputSynced(results, output.skippedIncome) };

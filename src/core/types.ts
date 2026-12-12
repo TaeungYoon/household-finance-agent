@@ -25,7 +25,16 @@ export interface IncomingMessage {
 	args?: string;
 }
 
+/** 눌러도 대화로 돌아오지 않는 버튼 (G4): 주소 열기(url) 또는 글자 복사(copy) 중 하나 */
+export interface LinkButton {
+	label: string;
+	url?: string;
+	copy?: string;
+}
+
 export interface Reply {
 	text: string;
 	choices?: Choice[];
+	/** 선택지 위에 한 줄씩 보이는 링크·복사 버튼 (G4) */
+	links?: LinkButton[];
 }

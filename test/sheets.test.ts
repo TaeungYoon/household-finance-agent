@@ -84,7 +84,10 @@ describe("템플릿 (FR-04, FR-05)", () => {
 	it("새 시트에 분류표·지출내역 탭, 기존 탭은 그대로", async () => {
 		const api = new FakeSheetsApi({ 시트1: [] });
 		const result = await ensureTemplate(api, ID);
-		expect(result).toEqual({ ledgerTab: LEDGER_TAB, createdTabs: [CATEGORY_TAB, LEDGER_TAB] });
+		expect(result).toMatchObject({
+			ledgerTab: LEDGER_TAB,
+			createdTabs: [CATEGORY_TAB, LEDGER_TAB],
+		});
 		expect(api.titles()).toEqual(["시트1", CATEGORY_TAB, LEDGER_TAB]);
 		expect(api.tab(LEDGER_TAB).grid[0]).toEqual([...LEDGER_COLUMNS]);
 		const column = (i: number) =>
@@ -105,7 +108,7 @@ describe("템플릿 (FR-04, FR-05)", () => {
 	it("두 번 해도 그대로", async () => {
 		const api = new FakeSheetsApi({ 시트1: [] });
 		await ensureTemplate(api, ID);
-		expect(await ensureTemplate(api, ID)).toEqual({ ledgerTab: LEDGER_TAB, createdTabs: [] });
+		expect(await ensureTemplate(api, ID)).toMatchObject({ ledgerTab: LEDGER_TAB, createdTabs: [] });
 	});
 	it("기존 분류표 탭은 건드리지 않음", async () => {
 		const api = new FakeSheetsApi({ [CATEGORY_TAB]: [["분류"], ["반려동물"], ["외식"]] });

@@ -74,7 +74,7 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 		const h = await Harness.create();
 		const reply = await h.say("안녕");
 		expect(reply.text).toContain("가계부가 있나요");
-		expect(reply.choices!.map((c) => c.action)).toEqual(["onboard:have", "onboard:new"]);
+		expect(reply.choices!.map((c) => c.action)).toEqual(["onboard:new", "onboard:have"]);
 	});
 	it("새 가계부: 템플릿 작성, 기존 탭 보존, 연결 저장", async () => {
 		const h = await Harness.create();
@@ -88,6 +88,30 @@ describe("허용 사용자·온보딩 (FR-01~06, FR-17)", () => {
 			ledgerTab: LEDGER_TAB,
 			linkedBy: "철수",
 		});
+	});
+	it("새로 만들기: 템플릿이 있으면 사본 만들기 링크 + 이메일 복사 버튼 (G4)", async () => {
+		const h = await Harness.create();
+		h.agent = h.makeAgent(h.llm, undefined, {}, "TEMPLATE123");
+		const guide = await h.press(await h.say({ command: "start" }), "✨");
+		expect(guide.links).toEqual([
+			{
+				label: "📄 가계부 사본 만들기",
+				url: "https://docs.google.com/spreadsheets/d/TEMPLATE123/copy",
+			},
+			{ label: "📋 공유할 이메일 복사", copy: "bot@example.iam.gserviceaccount.com" },
+		]);
+		expect(guide.text).toContain("[사본 만들기]");
+		expect(guide.text).not.toContain("sheets.new");
+		expect((await h.say(SHEET_URL)).text).toContain("준비 완료");
+	});
+	it("템플릿이 없으면 빈 시트 안내, 쓰던 가계부는 이메일 복사 버튼만 (G4)", async () => {
+		const h = await Harness.create();
+		const blank = await h.press(await h.say({ command: "start" }), "✨");
+		expect(blank.text).toContain("sheets.new");
+		expect(blank.links!.map((l) => l.label)).toEqual(["📋 공유할 이메일 복사"]);
+		h.agent = h.makeAgent(h.llm, undefined, {}, "TEMPLATE123");
+		const have = await h.press(await h.say({ command: "start" }), "📄");
+		expect(have.links!.map((l) => l.label)).toEqual(["📋 공유할 이메일 복사"]);
 	});
 	it("기존 가계부 안내에는 템플릿 미리보기가 없음", async () => {
 		const h = await Harness.create();

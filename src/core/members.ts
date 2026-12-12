@@ -71,9 +71,13 @@ export class Membership {
 		return h;
 	}
 
+	/** 가구 → 채팅방 상태. 멤버는 가계부를 만든 사람을 맨 앞에 (출력설정의 `{멤버1}`, G4) */
 	private mirror(h: Household | null, data: ChatData) {
 		data.link = h?.link ?? null;
-		data.members = h ? { ...h.members } : {};
+		data.members =
+			h && h.owner in h.members
+				? { [h.owner]: h.members[h.owner], ...h.members }
+				: { ...h?.members };
 	}
 
 	/** G2 전에 시트를 연결한 채팅방 → 가구. 멤버는 베타 명단에서 이름이 있는 사람들 */
