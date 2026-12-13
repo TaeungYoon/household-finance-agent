@@ -82,7 +82,7 @@ Cloudflare Workers(TypeScript)에서 24시간 동작합니다. PC를 켜 둘 필
 - 구조 그림: [`docs/architecture.html`](docs/architecture.html)
 - 진행 현황: [`docs/progress.md`](docs/progress.md)
 - 실사용 검증 체크리스트: [`docs/acceptance.md`](docs/acceptance.md)
-- 입력과 결과 예시(한계 사례 포함): [`docs/examples.md`](docs/examples.md)
+- 입력과 결과 예시(한계 사례 포함): [`docs/examples.md`](docs/examples.md), HTML판 [`docs/examples.html`](docs/examples.html)(그림이 들어 있는 파일 하나), 요약 [`docs/examples-summary.txt`](docs/examples-summary.txt)
 - 보안 점검: [`docs/security-review.md`](docs/security-review.md)
 - 데모 영상 대본: [`docs/demo-video.md`](docs/demo-video.md)
 
