@@ -59,6 +59,7 @@ Cloudflare Workers(TypeScript)에서 24시간 동작합니다. PC를 켜 둘 필
 | `/help` | 쓰는 법 (+ [⚙️ 더 보기]) |
 | `/delete` | 기록 지우기 |
 | `/weekly` | 주간 보고서 바로 보기 |
+| `/budget` | 이번 달 남은 예산 (`설정` 탭의 월간 목표 예산 기준) |
 | `/invite` | 같이 쓸 사람 초대 |
 | `/feedback` | 운영자에게 의견 보내기 |
 | `/sheet`·`/name`·`/sync`·`/leave` | 연결된 시트, 내 이름, 가계부 다시 반영, 그만 쓰기 (`/help` → [⚙️ 더 보기]) |
@@ -169,6 +170,7 @@ src/
    ├─ sheets.ts      구글 시트 가계부 규칙
    ├─ output.ts      출력 가계부(`일일 가계부`·월별 탭) 변환
    ├─ weekly.ts      주간 보고서
+   ├─ budget.ts      이번 달 예산
    ├─ quota.ts       비용 보호(하루 한도·비상 스위치)
    ├─ feedback.ts    잘못 읽었어요·의견
    ├─ alerts.ts·metrics.ts·usage.ts  오류 알림·지표·사용 기록

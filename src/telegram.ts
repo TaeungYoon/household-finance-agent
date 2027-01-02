@@ -105,6 +105,7 @@ const COMMANDS = new Set([
 	"sync",
 	"delete",
 	"weekly",
+	"budget",
 	"invite",
 	"name",
 	"feedback",
