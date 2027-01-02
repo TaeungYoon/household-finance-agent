@@ -1,3 +1,4 @@
+// @ts-nocheck — Node.js로 실행하는 개발용 스크립트 (Workers 타입 검사 대상 아님)
 /**
  * 입력·결과 예시 그림 3장 (docs/examples/screens/*.png): 카드 문자 · 영수증 사진 · 한계 사례(월급 문장).
  * 설명은 docs/examples.md. 봇 말풍선은 실제 봇 문구 함수(formatter)로 그리므로, 봇 문구를 바꾸면 다시 만들면 됩니다.
