@@ -18,7 +18,7 @@ import { parseArgs, parseEnv } from "node:util";
 import { nowIn } from "../src/core/dates.ts";
 import { GoogleSheetsApi, parseServiceAccount, SheetError } from "../src/core/google.ts";
 import { LEDGER_TAB, LedgerSheet, parseSheetId } from "../src/core/sheets.ts";
-import { compareStatement } from "../src/core/statement/compare.ts";
+import { compareStatement, issuerFromLedger } from "../src/core/statement/compare.ts";
 import { parseStatement } from "../src/core/statement/parse.ts";
 import {
 	applyReview,
@@ -36,7 +36,7 @@ const { values, positionals } = parseArgs({
 		tab: { type: "string", default: LEDGER_TAB },
 		apply: { type: "boolean", default: false }, // 임시 탭에서 체크한 줄을 가계부에 추가
 		yes: { type: "boolean", default: false }, // 묻지 않고 진행
-		issuer: { type: "string" }, // 파일에서 카드사를 못 찾았을 때
+		issuer: { type: "string" }, // 파일과 가계부 기록에서 카드사를 못 찾았을 때
 		from: { type: "string" }, // 가계부를 쓰기 시작한 날
 	},
 });
@@ -131,7 +131,7 @@ async function compare() {
 	);
 	if (values.issuer) statement.issuer = values.issuer;
 	const { lines, parts } = statement;
-	console.log(`카드사 ${statement.issuer ?? "모름(--issuer로 지정)"}, 결제 ${lines.length}건`);
+	console.log(`카드사 ${statement.issuer ?? "파일에 없음"}, 결제 ${lines.length}건`);
 	for (const p of parts) {
 		const stated =
 			p.statedTotal === null
@@ -147,6 +147,14 @@ async function compare() {
 	if (!values.check) {
 		const { api, ledger } = openLedger();
 		const records = await ledger.records();
+		if (!statement.issuer) {
+			statement.issuer = issuerFromLedger(statement, records);
+			console.log(
+				statement.issuer
+					? `카드사: 가계부 기록을 보고 ${statement.issuer}(으)로 정했어요`
+					: "카드사를 정하지 못했어요. 알면 뒤에 --issuer 카드사 를 붙여 주세요",
+			);
+		}
 		const c = compareStatement(statement, records, values.from);
 		console.log(`\n비교 기간 ${c.from} ~ ${c.to}`);
 		console.log(`✅ 일치: ${c.matched.length}건`);

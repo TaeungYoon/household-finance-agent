@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_CATEGORIES } from "../src/core/categories.ts";
 import type { LedgerRecord } from "../src/core/ledger.ts";
 import { LEDGER_COLUMNS } from "../src/core/models.ts";
-import { compareStatement, similarMerchant } from "../src/core/statement/compare.ts";
+import {
+	compareStatement,
+	issuerFromLedger,
+	similarMerchant,
+} from "../src/core/statement/compare.ts";
 import { parseAmount, parseStatement, parseStatementDate } from "../src/core/statement/parse.ts";
 import {
 	applyReview,
@@ -10,6 +15,7 @@ import {
 	readReview,
 	REVIEW_TAB,
 } from "../src/core/statement/review.ts";
+import { suggestCategory } from "../src/core/statement/suggest.ts";
 import { readXlsx, StatementError } from "../src/core/statement/xlsx.ts";
 import { LedgerSheet } from "../src/core/sheets.ts";
 import { FakeSheetsApi } from "./fakeSheetsApi.ts";
@@ -289,6 +295,59 @@ describe("가계부와 비교", () => {
 		expect(similarMerchant("GS25 역삼점", "gs25역삼")).toBe(true);
 		expect(similarMerchant("행복분식", "초록약국")).toBe(false);
 		expect(similarMerchant("", "초록약국")).toBe(false);
+	});
+});
+
+describe("카드사와 분류 추천", () => {
+	it("파일에 카드사가 없으면 끝자리까지 같은 일치 기록에서 가져오고, 섞이면 정하지 않음", async () => {
+		const s = await load([
+			use("2026-12-10", "행복분식", 12500),
+			use("2026-12-11", "별빛카페", 4500),
+		]);
+		s.issuer = null;
+		const samsung = rec("2026-12-10", "행복분식", 12500);
+		expect(issuerFromLedger(s, [samsung])).toBe("삼성");
+		expect(issuerFromLedger(s, [samsung, rec("2026-12-11", "별빛카페", 4500, "카드(신한)")])).toBe(
+			"삼성",
+		);
+		expect(
+			issuerFromLedger(s, [samsung, rec("2026-12-11", "별빛카페", 4500, "카드(신한1234)")]),
+		).toBeNull();
+		// 일치하지 않는 기록은 근거로 쓰지 않음
+		expect(issuerFromLedger(s, [rec("2026-12-10", "초록약국", 100)])).toBeNull();
+	});
+
+	it("같은 가게 기록 → 이름으로 아는 업종 → 조금 비슷한 기록 순서로 추천", () => {
+		const past = (merchant: string, category: string) => ({
+			...rec("2026-12-01", merchant, 1000),
+			category,
+		});
+		const records = [
+			past("롯데슈퍼한빛역점", "장보기"),
+			past("CU(씨유)한빛역점", "장보기"),
+			past("초록약국 (밴드)", "생활용품"),
+			past("구름샵 동쪽점", "간식"),
+			past("한솔문구 시청점", "기타"),
+		];
+		const all = [...DEFAULT_CATEGORIES];
+		const suggest = (merchant: string) => suggestCategory(merchant, records, all);
+		expect(suggest("롯데리아서울한빛역점")).toBe("외식"); // 지점 이름이 겹쳐도 업종이 먼저
+		expect(suggest("초록약국")).toBe("생활용품"); // 사용자가 쓰던 분류가 먼저
+		expect(suggest("한솔문구 중앙점")).toBe("기타"); // 업종을 모르면 비슷한 기록
+		expect(suggest("구름샵 서쪽점")).toBeNull(); // 분류표에 없는 분류는 추천하지 않음
+		expect(suggestCategory("새봄약국", records, ["식비"])).toBeNull();
+		for (const [merchant, category] of [
+			["모바일_후불_버스", "교통"],
+			["철도승차권결제", "교통"],
+			["새봄이비인후과(한빛점)", "의료"],
+			["한빛갈비보쌈", "외식"],
+			["새봄칼국수", "외식"],
+			["트레이더스 한빛점", "장보기"],
+			["지에스(GS)25 한빛점", "장보기"],
+			["시내과일", null],
+			["스마트스토어", null],
+		] as const)
+			expect(suggestCategory(merchant, [], all), merchant).toBe(category);
 	});
 });
 

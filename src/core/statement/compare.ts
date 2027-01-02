@@ -221,14 +221,16 @@ function pairUp(
 		.sort((a, b) => (a.line.date < b.line.date ? -1 : 1));
 }
 
-/** 가게 이름 비교: 한쪽이 다른 쪽을 포함하거나 두 글자 조각이 많이 겹치면 비슷함. 품목(괄호)은 뺌 */
+/** 비교용 가게 이름: 회사 표시·품목(괄호)·공백·기호를 뺌 */
+export const cleanMerchant = (name: string): string =>
+	name
+		.toLowerCase()
+		.replace(/주식회사|유한회사|\([^)]*\)|㈜/g, "")
+		.replace(/[^\p{L}\p{N}]/gu, "");
+
+/** 가게 이름 비교: 한쪽이 다른 쪽을 포함하거나 두 글자 조각이 많이 겹치면 비슷함 */
 export function similarMerchant(a: string, b: string): boolean {
-	const [x, y] = [a, b].map((s) =>
-		s
-			.toLowerCase()
-			.replace(/주식회사|유한회사|\([^)]*\)|㈜/g, "")
-			.replace(/[^\p{L}\p{N}]/gu, ""),
-	);
+	const [x, y] = [cleanMerchant(a), cleanMerchant(b)];
 	if (!x || !y) return false;
 	if (x.includes(y) || y.includes(x)) return true;
 	const grams = (s: string) =>
@@ -236,4 +238,17 @@ export function similarMerchant(a: string, b: string): boolean {
 	const [p, q] = [grams(x), grams(y)];
 	const common = [...p].filter((g) => q.has(g)).length;
 	return (2 * common) / (p.size + q.size || 1) >= 0.4;
+}
+
+/**
+ * 파일에 카드사가 없을 때: 일치한 결제 중 카드 끝자리까지 같은 기록의 `카드(삼성1234)`에서 카드사를 가져옴.
+ * 카드사가 여러 개 나오면 정하지 않음
+ */
+export function issuerFromLedger(statement: Statement, records: LedgerRecord[]): string | null {
+	const found = new Set<string>();
+	for (const { line, record } of compareStatement(statement, records).matched) {
+		const m = /^카드\((\D+)(\d{4})\)$/.exec(record.paymentMethod.trim());
+		if (m && line.cardTail && m[2].endsWith(line.cardTail)) found.add(m[1]);
+	}
+	return found.size === 1 ? [...found][0] : null;
 }

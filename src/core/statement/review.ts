@@ -3,7 +3,7 @@
  * 1. createReviewTab: `명세서 확인` 탭을 만들어 빠진 결제를 적음 (체크는 모두 꺼 둠)
  * 2. 사용자가 시트에서 체크하고 분류 등을 고침
  * 3. applyReview: 체크한 줄을 기록 탭에 추가 → 들어갔는지 확인 → 임시 탭 삭제
- * 분류는 AI 없이 지난 기록에서 추천합니다. 지우는 탭은 이 파일이 만든 임시 탭뿐입니다.
+ * 분류는 AI 없이 지난 기록과 가게 이름으로 추천합니다(suggest.ts). 지우는 탭은 이 파일이 만든 임시 탭뿐입니다.
  */
 import { addDays } from "../dates.ts";
 import { SheetError, type SheetsApi } from "../google.ts";
@@ -20,6 +20,7 @@ import {
 } from "../sheets.ts";
 import { type Comparison, type Pair, similarMerchant } from "./compare.ts";
 import type { StatementLine } from "./parse.ts";
+import { mostCommon, suggestCategory } from "./suggest.ts";
 
 export const REVIEW_TAB = "명세서 확인";
 export const REVIEW_COLUMNS = [
@@ -37,23 +38,6 @@ const GUIDE =
 	"가계부에 넣을 줄만 '넣기'에 체크하고 분류를 확인해 주세요 (여러 칸을 선택하고 스페이스바를 누르면 한꺼번에 체크). 다 되면 PC에서 npm run statement:apply 를 실행하세요. 반영 뒤 이 탭은 지워집니다.";
 /** 기록의 `원문` 칸: "카드 명세서 비교로 추가 S202701021200-3" */
 export const FROM_STATEMENT = "카드 명세서 비교로 추가";
-
-/** 목록에서 가장 많이 나온 값. 같으면 먼저 나온 것 */
-function mostCommon(values: string[]): string | null {
-	const counts = new Map<string, number>();
-	for (const v of values) if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
-	return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-}
-
-/** 같은 가게의 지난 기록에서 가장 많이 쓴 분류. 지금 분류표에 없으면 추천하지 않음 */
-function suggestCategory(line: StatementLine, records: LedgerRecord[], categories: string[]) {
-	return mostCommon(
-		records
-			.filter((r) => categories.includes(r.category))
-			.filter((r) => similarMerchant(line.merchant, r.merchantItems))
-			.map((r) => r.category),
-	);
-}
 
 /** 일치한 기록에서 이 카드의 결제자·결제수단을 가져옴. 결제자를 모르면 빈칸 */
 function cardOwner(line: StatementLine, matched: Pair[], issuer: string | null) {
@@ -103,7 +87,7 @@ export async function createReviewTab(
 			payer,
 			paymentMethod,
 			line.merchant,
-			suggestCategory(line, records, categories) ?? "",
+			suggestCategory(line.merchant, records, categories) ?? "",
 			line.amount,
 			similar
 				? `⚠️ 비슷한 기록 있음: ${similar.date} ${similar.payer} ${similar.paymentMethod} (${similar.rowNumber}번째 줄)`
