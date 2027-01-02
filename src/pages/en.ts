@@ -197,6 +197,7 @@ ${tip(`The bot replies in Korean and reads Korean card and bank texts and KRW re
 <li><a href="#together">Use together</a></li>
 <li><a href="#sheet">Your sheet</a></li>
 <li><a href="#weekly">Weekly report</a></li>
+<li><a href="#budget">Monthly budget</a></li>
 <li><a href="#faq">FAQ</a></li>
 <li><a href="#commands">Commands</a></li>
 </ul>
@@ -293,6 +294,13 @@ ${tip("The bot never touches tabs you made or rows you wrote yourself.")}
 It goes to your group chat if you have one. Send <code>/weekly</code> to see it any time.</p>
 </section>
 
+<section id="budget">
+<h2>This month's budget</h2>
+<p>In the <code>설정</code> (settings) tab of your sheet, fill in <b>월간 목표 예산</b> (monthly target) next to each <b>지출 카테고리</b> (spending category). Then send <code>/budget</code> to see what you've spent this month and what's left in each category.</p>
+<p>Bills you pay once a month, such as housing, phone, education and insurance, are set aside first. The rest is shown as how much you can spend per day. From the 7th you also see an estimate for the end of the month.</p>
+${tip("Only spending recorded with the bot is counted, not rows you typed into a month tab yourself.")}
+</section>
+
 <section id="faq">
 <h2>FAQ</h2>
 ${faq('It says "시트를 열 수 없어요" (can\'t open the sheet)', "Check that the bot's email is added as an <b>Editor</b> in the sheet's <b>Share</b> settings, then send the sheet address again.")}
@@ -312,6 +320,7 @@ ${faq("Does it cost anything?", "It's free during the beta.")}
 <tr><td><code>/help</code></td><td>How to use</td></tr>
 <tr><td><code>/delete</code></td><td>Delete an older record</td></tr>
 <tr><td><code>/weekly</code></td><td>Last week's summary</td></tr>
+<tr><td><code>/budget</code></td><td>What's left of this month's budget</td></tr>
 <tr><td><code>/invite</code></td><td>Invite link for your partner</td></tr>
 <tr><td><code>/name NewName</code></td><td>Change your name</td></tr>
 <tr><td><code>/sheet</code></td><td>See or change the connected sheet</td></tr>

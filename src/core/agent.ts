@@ -21,6 +21,7 @@ import {
 	pruneDrafts,
 	type Removal,
 } from "./chatData.ts";
+import { budgetCommand } from "./budget.ts";
 import { parseCardMessage } from "./cardParser.ts";
 import { DEFAULT_INCOME_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
 import { nowIn } from "./dates.ts";
@@ -293,6 +294,8 @@ export class Agent {
 		if (msg.command === "delete") return [await this.removalList(data)];
 		if (msg.command === "weekly")
 			return [(await this.weeklyReport(msg.chatKey, data))?.reply ?? welcome(data)];
+		if (msg.command === "budget")
+			return [await budgetCommand(this.deps.sheetsApi, this.sheet(data), this.clock().date)];
 		if (msg.command === "invite") return [await this.members.invite(msg, h)];
 		if (msg.command === "name") return [await this.members.rename(msg, h, data)];
 		if (kind === "onboard" && msg.userKey !== h.owner) return [{ text: fmt.OWNER_ONLY }]; // 다른 시트로 바꾸기

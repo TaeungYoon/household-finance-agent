@@ -280,6 +280,7 @@ npx cf workers secrets update ADMIN_USERS --worker gachi --type secret_text --te
   start - 가계부 연결
   delete - 기록 지우기
   weekly - 주간 보고서
+  budget - 이번 달 예산
   invite - 같이 쓸 사람 초대
   help - 쓰는 법
   feedback - 운영자에게 의견 보내기

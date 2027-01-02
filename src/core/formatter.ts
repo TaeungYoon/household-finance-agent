@@ -188,6 +188,56 @@ export function weeklyReportText(
 	return lines.join("\n");
 }
 
+// ── 이번 달 예산 (B2) ──────────────────────────────────────────────
+export const NO_BUDGET =
+	"아직 정해 둔 예산이 없어요.\n" +
+	"시트의 '설정' 탭에서 '지출 카테고리' 옆 '월간 목표 예산'에 금액을 적은 뒤 /budget 을 다시 보내 주세요.";
+
+/** /budget 본문. 상태는 시트 대시보드와 같은 기준(80%부터 주의, 넘으면 초과) */
+export function budgetText(s: {
+	today: string;
+	lines: { name: string; budget: number; spent: number }[];
+	budget: number;
+	spent: number;
+	daysLeft: number;
+	free: number;
+	forecast: number | null;
+}): string {
+	const percent = (spent: number, budget: number) => `${Math.round((spent / budget) * 100)}%`;
+	const left = s.budget - s.spent;
+	const text = [
+		`💰 ${Number(s.today.slice(5, 7))}월 예산 (${shortDay(s.today, s.today)}까지)`,
+		`쓴 돈 ${won(s.spent)} / ${won(s.budget)} (${percent(s.spent, s.budget)})`,
+		left < 0 ? `⚠️ 예산을 ${won(-left)} 넘었어요` : `남은 예산 ${won(left)}`,
+	];
+	if (s.free >= 0)
+		text.push(
+			`아직 안 낸 고정지출을 빼면 하루 ${won(Math.floor(s.free / s.daysLeft))}씩 쓸 수 있어요 (${s.daysLeft}일 남음)`,
+		);
+	else if (left >= 0)
+		text.push(`아직 안 낸 고정지출을 빼면, 생활비로 쓸 수 있는 돈은 ${won(-s.free)} 넘게 썼어요`);
+	if (s.forecast !== null) {
+		const about = Math.round(s.forecast / 10_000) * 10_000;
+		const diff = about - s.budget;
+		const vs = diff
+			? `예산보다 ${won(Math.abs(diff))} ${diff > 0 ? "많아요" : "적어요"}`
+			: "예산과 비슷해요";
+		text.push(`📈 이대로면 월말에 약 ${won(about)} (${vs})`);
+	}
+	text.push("");
+	for (const { name, budget, spent } of s.lines) {
+		const label = name === UNKNOWN_CATEGORY ? UNKNOWN_MARK : name;
+		if (!budget) text.push(`🔴 ${label} ${won(spent)} (예산 없음)`);
+		else if (spent > budget)
+			text.push(`🔴 ${label} ${won(spent - budget)} 초과 (${percent(spent, budget)})`);
+		else
+			text.push(
+				`${spent / budget >= 0.8 ? "🟡" : "🟢"} ${label} ${won(budget - spent)} 남음 (${percent(spent, budget)})`,
+			);
+	}
+	return text.join("\n");
+}
+
 // ── 기록 삭제 (F1) ─────────────────────────────────────────────────
 type RecordKind = "expense" | "income";
 
@@ -235,6 +285,7 @@ export const HELP =
 	'• 입금 문자나 "월급 380만원 들어왔어" → 수입으로 기록\n' +
 	"• 잘못 기록했으면 바로 [↩️ 방금 기록 취소], 지난 기록은 /delete\n" +
 	"• /weekly 지난주 요약 (일요일 아침에 자동으로도 와요)\n" +
+	"• /budget 이번 달 남은 예산\n" +
 	"• /invite 같이 쓸 사람 초대\n" +
 	"• /feedback 운영자에게 의견 보내기\n\n" +
 	KOREA_ONLY;

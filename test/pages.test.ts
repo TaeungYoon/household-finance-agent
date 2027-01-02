@@ -31,6 +31,7 @@ describe("공개 페이지", () => {
 			"/name",
 			"/sync",
 			"/weekly",
+			"/budget",
 			"/leave",
 			"/feedback",
 			"출력설정",

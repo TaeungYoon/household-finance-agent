@@ -191,6 +191,7 @@ export function guide(contact: string, bot?: string): string {
 <li><a href="#together">함께 쓰기</a></li>
 <li><a href="#sheet">시트 보기</a></li>
 <li><a href="#weekly">주간 보고서</a></li>
+<li><a href="#budget">이번 달 예산</a></li>
 <li><a href="#faq">자주 묻는 질문</a></li>
 <li><a href="#commands">명령 모음</a></li>
 </ul>
@@ -287,6 +288,13 @@ ${tip("직접 만드신 다른 탭과 직접 적은 줄은 건드리지 않아�
 언제든 <code>/weekly</code>를 보내 바로 볼 수도 있어요.</p>
 </section>
 
+<section id="budget">
+<h2>이번 달 예산</h2>
+<p>시트의 <code>설정</code> 탭에서 <b>지출 카테고리</b> 옆 <b>월간 목표 예산</b>에 금액을 적어 두고 <code>/budget</code>을 보내면, 이번 달에 쓴 돈과 분류별 남은 예산을 알려 줘요.</p>
+<p>주거·통신·교육·보험처럼 한 번에 내는 돈은 따로 빼 두고, 나머지 생활비를 하루에 얼마씩 쓸 수 있는지 계산해요. 7일부터는 월말 예상 금액도 보여 줘요.</p>
+${tip("봇으로 기록한 지출만 세요. 달 탭에 직접 적은 줄은 들어가지 않아요.")}
+</section>
+
 <section id="faq">
 <h2>자주 묻는 질문</h2>
 ${faq('"시트를 열 수 없어요"라고 해요', "시트 <b>공유</b>에 봇 이메일이 <b>편집자</b>로 들어 있는지 확인하고, 시트 주소를 다시 보내 주세요.")}
@@ -306,6 +314,7 @@ ${faq("요금이 있나요?", "지금은 시험 운영(베타) 중이라 무료�
 <tr><td><code>/help</code></td><td>쓰는 법 보기</td></tr>
 <tr><td><code>/delete</code></td><td>지난 기록 지우기</td></tr>
 <tr><td><code>/weekly</code></td><td>지난주 요약 보기</td></tr>
+<tr><td><code>/budget</code></td><td>이번 달 남은 예산 보기</td></tr>
 <tr><td><code>/invite</code></td><td>함께 쓸 사람 초대 링크</td></tr>
 <tr><td><code>/name 새이름</code></td><td>내 이름 바꾸기</td></tr>
 <tr><td><code>/sheet</code></td><td>연결된 시트 보기·바꾸기</td></tr>
