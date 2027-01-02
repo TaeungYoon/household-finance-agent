@@ -47,7 +47,7 @@ export interface TemplateResult {
 	existingTabs: string[];
 }
 
-async function addSheet(
+export async function addSheet(
 	api: SheetsApi,
 	id: string,
 	title: string,
@@ -418,6 +418,15 @@ export class LedgerSheet {
 		);
 		const m = /!A(\d+)/.exec(updated);
 		return m ? Number(m[1]) : -1;
+	}
+
+	/** 여러 줄을 요청 한 번으로 추가합니다 (B3, 일부만 들어가는 일이 없게). */
+	async appendAll(rows: LedgerRow[]): Promise<void> {
+		await this.api.appendValues(
+			this.spreadsheetId,
+			`${quote(this.ledgerTab)}!A:I`,
+			rows.map((row) => ledgerRowValues(row).map(safeText)),
+		);
 	}
 
 	/** 기록 탭의 모든 줄. 날짜·금액을 읽을 수 없는 줄(부부가 직접 쓴 메모 등)은 건너뜁니다. */

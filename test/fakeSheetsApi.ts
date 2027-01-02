@@ -200,7 +200,13 @@ export class FakeSheetsApi implements SheetsApi {
 					grid: source.grid.map((r) => [...r]),
 				});
 			}
-			if ("deleteSheet" in req) throw new Error("탭을 삭제하면 안 됩니다");
+			if ("deleteSheet" in req) {
+				// 지워도 되는 탭은 명세서 비교가 만든 임시 탭뿐 (B3)
+				const { sheetId } = req.deleteSheet as { sheetId: number };
+				if (this.tabs.find((t) => t.sheetId === sheetId)?.title !== "명세서 확인")
+					throw new Error("탭을 삭제하면 안 됩니다");
+				this.tabs = this.tabs.filter((t) => t.sheetId !== sheetId);
+			}
 			if ("deleteDimension" in req) {
 				const { range } = req.deleteDimension as {
 					range: { sheetId: number; startIndex: number; endIndex: number };

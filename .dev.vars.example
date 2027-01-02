@@ -9,5 +9,7 @@ ADMIN_USERS=telegram:111
 GOOGLE_SERVICE_ACCOUNT='{"type":"service_account",...}'
 # [새로 만들기] 템플릿 시트 ID (선택, G4). 비우면 빈 시트를 만들라고 안내 (docs/setup-cloudflare.md 6-1)
 TEMPLATE_SHEET_ID=
+# 카드 명세서와 비교할 가계부 시트 주소 (선택, B1). PC의 `npm run statement`만 씀
+STATEMENT_SHEET=
 # 운영자 연락처 (선택, G6-1). /about·/privacy·/terms 페이지에 보임. 비우면 /feedback 안내
 OPERATOR_CONTACT=

@@ -16,6 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 테스트도 `AI` 바인딩(`dev.remote: true`) 때문에 Cloudflare 원격 연결을 엽니다. 로그인(`npx cf auth login`)이나 `CLOUDFLARE_API_TOKEN`이 없으면 "Failed to start the remote proxy session"으로 **모든 테스트가 시작도 못 하고** 실패함(코드 문제 아님).
 - `npm run dev` — PC 개발 서버(`.dev.vars` 필요, `.dev.vars.example` 참고). `DEV_ROUTES=on`이면 `/dev/extract`, `/dev/check-sheet` 사용 가능.
 - `node scripts/check-extraction.ts --model <모델>` — 개발 서버를 켠 상태에서 실제 Workers AI로 샘플 추출 정확도 비교(무료 사용량 소모).
+- `npm run statement [파일 이름 일부]` — `samples/real/`의 카드 명세서(.xlsx, 안 적으면 가장 최근 파일)와 `지출내역` 비교(B1·B3, AI 안 씀). 가계부에 없는 결제를 시트의 임시 탭 `명세서 확인`에 적고, 사용자가 체크하면 `npm run statement:apply`가 그 줄만 `지출내역`에 추가한 뒤 임시 탭을 지움 → 봇 `/sync`로 월별 탭 반영. 터미널에서 `y`로 답할 때만 시트를 바꿈(`--yes`는 묻지 않음, 사용자 확인 없이 쓰지 말 것). 시트 주소는 `.dev.vars`의 `STATEMENT_SHEET`, 형식만 보려면 `npm run statement -- --check`. 명세서는 봇(텔레그램)으로 받지 않기로 함(유출 걱정). 결과에 실제 결제 내용이 나옴. 코드는 `core/statement/`(엑셀 읽기 `xlsx.ts`, 표 읽기 `parse.ts`, 대조 `compare.ts`, 임시 탭 `review.ts`).
 - `npm run typecheck` — `cf workers types` 후 타입 검사.
 - `npx vp fmt src test --write` — 포맷(탭 들여쓰기). `npx vp lint src test` — 기존 경고가 있으니 **새 경고만** 확인.
 - `npm run build` — PC에서 빌드만(배포 아님). `npm run deploy` — 실제 배포(확인 후). `npm run deploy:staging` — 시험용 Worker `gachi-staging`에 배포(G1, 이것도 확인 후). 공개 서비스 작업은 시험용에서 먼저 확인.
@@ -45,7 +46,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 예전 Python 버전은 C6에서 삭제됨(git 기록에만 남음). `docs/requirements.md`·`docs/progress.md`의 Ollama·`.py` 언급은 단계별 기록이라 그대로 둠.
 - PC의 `.env`는 webhook 점검용 `TELEGRAM_BOT_TOKEN`만 둠(`/deploy` 스킬이 읽음). 운영 비밀값은 Worker 비밀값, PC 개발용은 `.dev.vars`.
 - `src/core/`는 창구(텔레그램)·플랫폼과 무관하게 유지. `console`을 직접 쓰지 말고 주입받은 `log` 사용. 채팅방 상태는 `ChatData`(Durable Object 저장소)에 저장됨.
-- 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐이고, 월별 탭(`{연}-{월}`)이면 `양식 탭`을 복사해 새 달 탭을 만듦(FR-04, FR-22). 사용자 글자는 `safeText`로 수식 실행 방지.
+- 시트 규칙: 부부가 만든 기존 탭은 수정·삭제하지 않음. 예외는 `출력설정` 탭이 지정한 출력 탭의 "같이장부" 표시 줄뿐이고, 월별 탭(`{연}-{월}`)이면 `양식 탭`을 복사해 새 달 탭을 만듦(FR-04, FR-22). 지우는 탭은 명세서 비교가 직접 만든 임시 탭 `명세서 확인`뿐(B3). 사용자 글자는 `safeText`로 수식 실행 방지.
 - 시트 오류는 `sheetFailure(error)`로 받아 안내하고, 그 밖의 오류는 다시 던짐.
 - 구글 시트 한도: 서비스 계정 하나로 모든 가구 시트를 다루므로 **서비스 전체가 분당 읽기 60·쓰기 60**을 나눠 씀. 여러 탭은 `batchGetValues` 한 번으로 읽고(없는 탭이 끼면 전체 실패하니 `listSheets`로 먼저 확인), 요청 수는 `test/sheetCalls.test.ts`가 고정함. 429는 `GoogleSheetsApi`가 기다렸다가 다시 보냄.
 - 가짜 LLM(`test/fakeLlm.ts`)과 샘플은 테스트 전용. `src/`에서 import하면 배포본에 샘플 사진이 들어감.

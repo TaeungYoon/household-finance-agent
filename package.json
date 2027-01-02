@@ -10,6 +10,8 @@
 		"deploy:staging": "cf deploy --mode staging",
 		"check": "cf workers types && vp check",
 		"format": "vp fmt",
+		"statement": "node --disable-warning=ExperimentalWarning --experimental-transform-types scripts/compare-statement.ts",
+		"statement:apply": "npm run --silent statement -- --apply",
 		"test": "vp test",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
 	},
