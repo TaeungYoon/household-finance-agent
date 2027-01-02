@@ -21,7 +21,13 @@ import {
 	pruneDrafts,
 	type Removal,
 } from "./chatData.ts";
-import { budgetCommand } from "./budget.ts";
+import {
+	budgetCommand,
+	budgetCrossed,
+	type BudgetSummary,
+	type BudgetValues,
+	readBudget,
+} from "./budget.ts";
 import { parseCardMessage } from "./cardParser.ts";
 import { DEFAULT_INCOME_CATEGORIES, UNKNOWN_CATEGORY } from "./categories.ts";
 import { nowIn } from "./dates.ts";
@@ -407,8 +413,11 @@ export class Agent {
 		const today = this.clock().date;
 		const range = lastWeek(today);
 		let records: LedgerRecord[];
+		let budget: BudgetSummary | null;
 		try {
-			records = await this.sheet(data).records();
+			const read = await readBudget(this.deps.sheetsApi, this.sheet(data));
+			records = read.records;
+			budget = read.summarize(range.end, range.end); // 보고서와 같은 토요일까지 (B4)
 		} catch (error) {
 			return {
 				reply: { text: `주간 보고서를 만들지 못했어요. ${sheetFailure(error).message}` },
@@ -420,7 +429,10 @@ export class Agent {
 			summary.count && this.deps.commentLlm && !this.deps.paused // 쉬는 중이면 AI 한마디 없이
 				? await weeklyComment(this.deps.commentLlm, summary)
 				: null;
-		return { reply: { text: fmt.weeklyReportText(summary, today, comment) }, week: range.end };
+		return {
+			reply: { text: fmt.weeklyReportText(summary, today, comment, budget) },
+			week: range.end,
+		};
 	}
 
 	/** 처리 전에 먼저 보여 줄 문구 (FR-16, FR-21). busy: 앞의 입력을 처리 중인지 */
@@ -439,7 +451,7 @@ export class Agent {
 		data: ChatData,
 		kind: Removal["kind"],
 		date: string,
-	): Promise<{ records: LedgerRecord[]; note: string }> {
+	): Promise<{ records: LedgerRecord[]; note: string; budget: BudgetValues }> {
 		return readAndSync(
 			this.deps.sheetsApi,
 			this.sheet(data),
@@ -892,7 +904,11 @@ export class Agent {
 			// 기록은 됐음. 다시 누르면 두 번 기록되므로 기록 버튼은 주지 않음 (G3-2)
 			return { text: `${done}\n${fmt.totalUnavailable(sheetFailure(error).message)}` };
 		}
-		const { records, note } = after;
+		const { records, note, budget } = after;
+		const recorded = records.find((r) => r.rowNumber === rowNumber);
+		const crossed =
+			!income && recorded ? budgetCrossed(budget, records, recorded, clock.date) : null; // B4
+		const alert = crossed ? `\n${fmt.budgetAlert(crossed)}` : "";
 		const touched = pending.trace?.touched ?? [];
 		const choices = [
 			...this.undoChoice(data, kind, records, rowNumber),
@@ -912,7 +928,7 @@ export class Agent {
 					clock.date,
 				)
 			: fmt.dailyTotalText(dailyTotalOf(records, clock.date), this.payersOf(data));
-		return { text: `${done}\n${summary}${note}`, choices };
+		return { text: `${done}\n${summary}${alert}${note}`, choices };
 	}
 
 	// ── 기록 삭제 (F1) ──────────────────────────────────────────

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 import { DEFAULT_OUTPUT_CONFIG_ROWS, OUTPUT_CONFIG_TAB } from "../src/core/output.ts";
-import { CATEGORY_TAB } from "../src/core/sheets.ts";
+import { BUDGET_TAB, CATEGORY_TAB } from "../src/core/sheets.ts";
 import { Harness, sample } from "./harness.ts";
 
 const OUT = "일일 가계부";
@@ -81,10 +81,28 @@ describe("기록 한 건의 시트 요청 수", () => {
 			expect.arrayContaining(["'수입내역'!A:I", "'지출내역'!A:I", "'분류표'!A:D"]),
 		);
 	});
-	it("/weekly: 지출내역 한 번", async () => {
+	it("예산 알림(B4)이 있어도 기록할 때 요청 수는 그대로", async () => {
+		const h = await linked(true);
+		h.api.tabs.push({
+			title: BUDGET_TAB,
+			sheetId: 901,
+			grid: [
+				["", "지출 카테고리", "월간 목표 예산"],
+				["", "외식/카페", "1,000"],
+			],
+		});
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		let text = "";
+		const n = await count(h, async () => {
+			text = (await h.press(card, "✅")).text;
+		});
+		expect(text).toContain("🔴 외식/카페 이번 달 예산을");
+		expect(n).toMatchObject({ reads: 4, writes: 3 });
+	});
+	it("/weekly: 탭 목록 · [지출내역+예산] 한 번 (B4)", async () => {
 		const h = await linked(true);
 		expect(await count(h, () => h.say({ command: "weekly" }))).toMatchObject({
-			reads: 1,
+			reads: 2,
 			writes: 0,
 		});
 	});

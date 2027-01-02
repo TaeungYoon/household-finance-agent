@@ -39,7 +39,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 운영 도구(G6-2): 오류 알림 `core/alerts.ts`의 `Alerts.raise(종류, 내용)`(같은 종류 1시간에 한 번, D1 `alerts`, 숫자는 0으로) — Agent `alert`, 처리기 옵션 `alert`, `GoogleSheetsApi` 5번째 인자. `/announce`는 `ChatData.outbox`에 넣고 `ChatProcessor.outboxTick()`이 알람마다 20곳씩. 지표는 `core/metrics.ts`의 `FunnelStore`(D1 `funnel`, 무작위 번호·날짜만), `/report` 5번.
 - 보안(G6-3): 점검 결과는 `docs/security-review.md`. 운영자는 `ADMIN_USERS`(비밀값)만, 베타 명단과 따로. 1,000자 넘는 글은 AI에 안 보냄(`MAX_TEXT`). 새 버튼 동작을 넣으면 누가 누를 수 있는지 확인(버튼 값은 위조될 수 있다고 봄).
 - 주간 보고서(F2, G3-2b): 채팅방 DO 알람 하나를 입력 처리와 같이 씀. `ChatRoom.alarm()` → `drain()` 뒤 `ChatProcessor.weeklyTick()`이 일요일 9:00~9:10(채팅방마다 `nextWeeklyAt`)이면 `Agent.scheduledWeeklyReport()`(가구당 한 곳: `HouseholdStore.reportChat`, 단톡방 먼저) → 다음 주 알람. 입력이 오면 미래 알람을 지금으로 당김. 예약 실행 `scheduled()`(`0 0 * * SUN`)은 하루 한도 기록 정리만.
-- 이번 달 예산(B2): `core/budget.ts`의 `budgetCommand()`(`/budget`). 예산의 원본은 시트 `설정` 탭(대시보드와 같은 값), 봇은 읽기만. 고정지출로 보는 분류는 이름으로 정함(`FIXED`).
+- 이번 달 예산(B2): `core/budget.ts`의 `budgetCommand()`(`/budget`). 예산의 원본은 시트 `설정` 탭(대시보드와 같은 값), 봇은 읽기만. 고정지출로 보는 분류는 이름으로 정함(`FIXED`). 예산 알림(B4)은 `budgetCrossed()`가 기록 답장에 한 줄(80%·100%를 넘어선 순간만), 값은 `readAfterChange`가 같은 요청으로 읽음. 주간 보고서는 `readBudget()`으로 토요일까지의 진행률 한 줄.
 - 기록 삭제(F1): 기록 답장의 [↩️ 방금 기록 취소]와 `/delete`. 버튼 대상은 `ChatData.removals`에 7일 보관, `LedgerSheet.delete()`는 같은 내용의 줄을 다시 찾아 지움.
 - 테스트: 대화 흐름은 `test/harness.ts`(가짜 LLM + `fakeSheetsApi.ts` + 고정 시각)로. 가짜 LLM은 `samples/expected/*.json` 정답을 키워드(문자)·SHA-256(사진)으로 찾아 돌려주므로, 샘플을 추가하면 정답 파일도 함께 추가. 새 샘플을 `sample()`이 못 찾으면 변환 캐시 탓이니 `node_modules/.vitest-cache`를 지우고 다시 실행.
 

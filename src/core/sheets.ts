@@ -14,6 +14,8 @@ import { quote } from "./sheetRange.ts";
 export const LEDGER_TAB = "지출내역";
 export const ALT_LEDGER_TAB = "같이장부"; // 기존 `지출내역` 탭 형식이 다를 때 대신 쓰는 탭 (FR-05)
 export const CATEGORY_TAB = "분류표";
+/** 월간 목표 예산이 있는 탭 (B2). 봇은 읽기만 함 */
+export const BUDGET_TAB = "설정";
 export const CATEGORY_HEADER = "분류";
 export const INCOME_TAB = "수입내역"; // 수입 기록 탭 (E1). 처음 수입을 기록할 때 새로 만듦
 export const INCOME_CATEGORY_HEADER = "수입 분류"; // 분류표 C열 머리글. D열은 수입의 가계부 분류

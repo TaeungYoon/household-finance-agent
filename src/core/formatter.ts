@@ -158,6 +158,8 @@ export function weeklyReportText(
 	},
 	today: string,
 	comment: string | null,
+	/** 이번 달 예산 진행률 (B4). today는 보고서의 마지막 날 */
+	budget: { today: string; spent: number; budget: number } | null = null,
 ): string {
 	const { range } = summary;
 	const lines = [
@@ -165,6 +167,7 @@ export function weeklyReportText(
 	];
 	if (!summary.count) {
 		lines.push("지난주에는 기록된 지출이 없어요.");
+		if (budget) lines.push(budgetProgress(budget, today));
 		return lines.join("\n");
 	}
 	let vs: string;
@@ -184,6 +187,7 @@ export function weeklyReportText(
 		lines.push(
 			`• ${c.name === UNKNOWN_CATEGORY ? UNKNOWN_MARK : c.name} ${won(c.amount)} (${signed(c.diff)})`,
 		);
+	if (budget) lines.push(budgetProgress(budget, today));
 	if (comment) lines.push(`💬 ${comment}`);
 	return lines.join("\n");
 }
@@ -192,6 +196,29 @@ export function weeklyReportText(
 export const NO_BUDGET =
 	"아직 정해 둔 예산이 없어요.\n" +
 	"시트의 '설정' 탭에서 '지출 카테고리' 옆 '월간 목표 예산'에 금액을 적은 뒤 /budget 을 다시 보내 주세요.";
+
+const percent = (spent: number, budget: number) => `${Math.round((spent / budget) * 100)}%`;
+
+/** 주간 보고서의 예산 한 줄 (B4) */
+function budgetProgress(b: { today: string; spent: number; budget: number }, today: string) {
+	const month = Number(b.today.slice(5, 7));
+	return `💰 ${month}월 예산 ${won(b.spent)} / ${won(b.budget)} (${percent(b.spent, b.budget)}, ${shortDay(b.today, today)}까지)`;
+}
+
+/** 기록 답장의 예산 알림 (B4): 80%나 예산을 넘어선 분류 */
+export function budgetAlert({
+	name,
+	budget,
+	spent,
+}: {
+	name: string;
+	budget: number;
+	spent: number;
+}) {
+	return spent > budget
+		? `🔴 ${name} 이번 달 예산을 ${won(spent - budget)} 넘었어요 (${percent(spent, budget)})`
+		: `🟡 ${name} 이번 달 예산의 ${percent(spent, budget)}를 썼어요 (${won(budget - spent)} 남음)`;
+}
 
 /** /budget 본문. 상태는 시트 대시보드와 같은 기준(80%부터 주의, 넘으면 초과) */
 export function budgetText(s: {
@@ -203,7 +230,6 @@ export function budgetText(s: {
 	free: number;
 	forecast: number | null;
 }): string {
-	const percent = (spent: number, budget: number) => `${Math.round((spent / budget) * 100)}%`;
 	const left = s.budget - s.spent;
 	const text = [
 		`💰 ${Number(s.today.slice(5, 7))}월 예산 (${shortDay(s.today, s.today)}까지)`,
