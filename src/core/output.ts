@@ -16,6 +16,7 @@ import { SheetError, type SheetsApi } from "./google.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { colLetters, quote } from "./sheetRange.ts";
 import {
+	BUDGET_TAB,
 	CATEGORY_TAB,
 	INCOME_TAB,
 	LedgerSheet,
@@ -360,6 +361,8 @@ type SheetInfo = { title: string; sheetId: number };
 interface Loaded {
 	config: string[][];
 	categories: string[][];
+	/** `설정` 탭 (예산 알림용, B4) */
+	settings: string[][];
 	expense?: LedgerRecord[];
 	income?: LedgerRecord[];
 }
@@ -402,17 +405,21 @@ export class OutputSheet {
 	async readAfterChange(kind: RecordKind): Promise<{
 		records: LedgerRecord[];
 		sync: ((months: string[]) => Promise<SyncResult[]>) | null;
+		/** 예산 알림에 쓸 값 (B4). 지출이고 `설정` 탭이 있을 때만 내용이 있음 */
+		budget: Pick<Loaded, "settings" | "categories" | "config">;
 	}> {
 		const sheets = await this.api.listSheets(this.spreadsheetId);
 		const withOutput = sheets.some((s) => s.title === OUTPUT_CONFIG_TAB);
 		const loaded = await this.load(sheets, withOutput, {
 			expense: withOutput || kind === "expense",
 			income: withOutput || kind === "income",
+			budget: kind === "expense",
 		});
 		const records = (kind === "income" ? loaded.income : loaded.expense) ?? [];
 		return {
 			records,
 			sync: withOutput ? (months) => this.write(sheets, loaded, months) : null,
+			budget: loaded,
 		};
 	}
 
@@ -423,14 +430,19 @@ export class OutputSheet {
 	private async load(
 		sheets: SheetInfo[],
 		withOutput: boolean,
-		need: { expense: boolean; income: boolean },
+		need: { expense: boolean; income: boolean; budget?: boolean },
 	): Promise<Loaded> {
 		const has = (title: string) => sheets.some((s) => s.title === title);
 		const income = new LedgerSheet(this.api, this.spreadsheetId, INCOME_TAB);
 		const ranges: string[] = [];
 		const at = (wanted: boolean, range: string) => (wanted ? ranges.push(range) - 1 : -1);
 		const config = at(withOutput, `${quote(OUTPUT_CONFIG_TAB)}!A1:C`);
-		const categories = at(withOutput && has(CATEGORY_TAB), `${quote(CATEGORY_TAB)}!A:D`);
+		const withBudget = need.budget === true && has(BUDGET_TAB);
+		const settings = at(withBudget, `${quote(BUDGET_TAB)}!A:F`);
+		const categories = at(
+			(withOutput || withBudget) && has(CATEGORY_TAB),
+			`${quote(CATEGORY_TAB)}!A:D`,
+		);
 		const expense = at(need.expense, this.ledger.range);
 		const earned = at(need.income && has(INCOME_TAB), income.range);
 		const values = ranges.length ? await this.api.batchGetValues(this.spreadsheetId, ranges) : [];
@@ -438,6 +450,7 @@ export class OutputSheet {
 		return {
 			config: read(config) ?? [],
 			categories: read(categories) ?? [],
+			settings: read(settings) ?? [],
 			expense: need.expense ? parseRecords(read(expense) ?? []) : undefined,
 			income: need.income ? parseRecords(read(earned) ?? []) : undefined,
 		};

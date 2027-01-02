@@ -1,11 +1,11 @@
 /** 이번 달 예산 (B2, FR-34): 설정 탭 읽기, 요약 계산, /budget 대화 */
 import { describe, expect, it } from "vite-plus/test";
-import { BUDGET_TAB, parseBudgets, summarizeBudget } from "../src/core/budget.ts";
+import { budgetCrossed, parseBudgets, summarizeBudget } from "../src/core/budget.ts";
 import * as fmt from "../src/core/formatter.ts";
 import type { LedgerRecord } from "../src/core/ledger.ts";
 import { DEFAULT_OUTPUT_CONFIG_ROWS, OUTPUT_CONFIG_TAB } from "../src/core/output.ts";
-import { CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
-import { Harness } from "./harness.ts";
+import { BUDGET_TAB, CATEGORY_TAB, LEDGER_TAB } from "../src/core/sheets.ts";
+import { Harness, sample } from "./harness.ts";
 
 let row = 1;
 const rec = (date: string, category: string, amount: number): LedgerRecord => ({
@@ -139,14 +139,15 @@ describe("문구", () => {
 	});
 });
 
+const linked = async () => {
+	const h = await Harness.create();
+	await h.link();
+	return h;
+};
+const addTab = (h: Harness, title: string, grid: string[][]) =>
+	h.api.tabs.push({ title, sheetId: 900 + h.api.tabs.length, grid });
+
 describe("/budget", () => {
-	const linked = async () => {
-		const h = await Harness.create();
-		await h.link();
-		return h;
-	};
-	const addTab = (h: Harness, title: string, grid: string[][]) =>
-		h.api.tabs.push({ title, sheetId: 900 + h.api.tabs.length, grid });
 	const spend = (h: Harness, category: string, amount: string) =>
 		h.api
 			.tab(LEDGER_TAB)
@@ -193,5 +194,84 @@ describe("/budget", () => {
 		expect((await h.say({ command: "budget" })).text).toBe(fmt.NO_BUDGET);
 		const fresh = await Harness.create();
 		expect((await fresh.say({ command: "budget" })).text).toContain("새로 만들까요");
+	});
+});
+
+describe("예산 알림 (B4)", () => {
+	/** 카드 문자(맥도날드, 외식)를 기록. 전에 쓴 돈과 예산을 정해 둠 */
+	const record = async (budget: string, before: string, name = "외식", date = "2025-11-20") => {
+		const h = await linked();
+		addTab(h, BUDGET_TAB, settings([name, budget]));
+		h.api.tab(CATEGORY_TAB).grid = [
+			["분류", "가계부 분류"],
+			["외식", name],
+		];
+		h.api.tab(LEDGER_TAB).grid.push([date, "철수", "카드", "가게", "외식", before, "", "", "철수"]);
+		const card = await h.say(sample("card_mcdonalds.txt"));
+		const done = await h.press(card, "✅");
+		const amount = Number(h.ledgerRows().at(-1)![5].replace(/,/g, ""));
+		return { h, done, amount };
+	};
+
+	it("80%를 넘어선 순간과 예산을 넘어선 순간에만", async () => {
+		const { amount } = await record("1,000,000", "0");
+		const won = (n: number) => n.toLocaleString("en-US");
+		const at80 = await record("100,000", won(80_000 - amount));
+		expect(at80.done.text).toContain("\n🟡 외식 이번 달 예산의 80%를 썼어요 (20,000원 남음)");
+		const over = await record("100,000", won(100_001 - amount));
+		expect(over.done.text).toContain("\n🔴 외식 이번 달 예산을 1원 넘었어요 (100%)");
+		// 덜 썼을 때, 이미 80%를 넘었을 때, 이미 초과했을 때는 조용히
+		for (const before of [79_999 - amount, 80_000, 100_001])
+			expect((await record("100,000", won(before))).done.text).not.toMatch(/예산/);
+	});
+
+	it("한 번에 내는 고정지출은 초과할 때만", async () => {
+		const { amount } = await record("1,000,000", "0");
+		const exact = await record("100,000", (100_000 - amount).toLocaleString("en-US"), "보험");
+		expect(exact.done.text).not.toMatch(/예산/);
+		const over = await record("100,000", "99,999", "보험");
+		expect(over.done.text).toContain("🔴 보험 이번 달 예산을");
+	});
+
+	it("지난달에 쓴 돈은 세지 않고, 예산이 없으면 지금과 같음", async () => {
+		expect((await record("100,000", "99,999", "외식", "2025-10-31")).done.text).not.toMatch(
+			/예산을/,
+		);
+		const h = await linked();
+		const done = await h.press(await h.say(sample("card_mcdonalds.txt")), "✅");
+		expect(done.text).not.toMatch(/예산/);
+	});
+
+	it("지난달 결제를 늦게 기록하면 알리지 않음", () => {
+		const values = { settings: settings(["식비", "1,000"]), categories: [], config: [] };
+		const late = rec("2026-12-31", "식비", 5000);
+		expect(budgetCrossed(values, [late], late, "2027-01-02")).toBeNull();
+		const now = rec("2027-01-02", "식비", 5000);
+		expect(budgetCrossed(values, [late, now], now, "2027-01-02")?.spent).toBe(5000);
+	});
+});
+
+describe("주간 보고서의 예산 (B4)", () => {
+	const spend = (h: Harness, date: string, amount: string) =>
+		h.api.tab(LEDGER_TAB).grid.push([date, "철수", "카드", "가게", "외식", amount, "", "", "철수"]);
+
+	it("보고서와 같은 토요일까지의 그달 예산 한 줄", async () => {
+		const h = await linked();
+		addTab(h, BUDGET_TAB, settings(["외식", "100,000"]));
+		spend(h, "2025-11-03", "20,000");
+		spend(h, "2025-11-29", "30,000");
+		spend(h, "2025-11-30", "40,000"); // 오늘(일요일)은 아직 안 셈
+		const { text } = await h.say({ command: "weekly" });
+		expect(text).toContain("\n💰 11월 예산 50,000원 / 100,000원 (50%, 11/29까지)\n💬");
+	});
+
+	it("일요일이 1일이면 지난달 결과, 지난주 기록이 없어도 보여 줌", async () => {
+		const h = await linked();
+		addTab(h, BUDGET_TAB, settings(["외식", "100,000"]));
+		spend(h, "2026-01-05", "90,000");
+		h.at = new Date("2026-02-01T00:05:00Z");
+		expect((await h.say({ command: "weekly" })).text).toContain(
+			"지난주에는 기록된 지출이 없어요.\n💰 1월 예산 90,000원 / 100,000원 (90%, 1/31까지)",
+		);
 	});
 });

@@ -298,6 +298,7 @@ It goes to your group chat if you have one. Send <code>/weekly</code> to see it 
 <h2>This month's budget</h2>
 <p>In the <code>설정</code> (settings) tab of your sheet, fill in <b>월간 목표 예산</b> (monthly target) next to each <b>지출 카테고리</b> (spending category). Then send <code>/budget</code> to see what you've spent this month and what's left in each category.</p>
 <p>Bills you pay once a month, such as housing, phone, education and insurance, are set aside first. The rest is shown as how much you can spend per day. From the 7th you also see an estimate for the end of the month.</p>
+<p>When a record takes a category past 80% or 100% of its budget, the bot tells you once in its reply. For once-a-month bills it only tells you when you go over. The weekly report also shows how much of the month's budget is used.</p>
 ${tip("Only spending recorded with the bot is counted, not rows you typed into a month tab yourself.")}
 </section>
 
